@@ -1,0 +1,41 @@
+import { db } from "../db/index.js";
+import type { JobStatus } from "../types.js";
+
+const VALID_TRANSITIONS: Record<JobStatus, JobStatus[]> = {
+  queued_for_approval: ["queued", "skipped"],
+  queued: ["materials_drafted", "skipped", "error"],
+  materials_drafted: ["materials_approved", "skipped", "error"],
+  materials_approved: ["form_filling", "skipped", "error"],
+  form_filling: ["ready_for_review", "error"],
+  ready_for_review: ["submitted", "skipped", "error"],
+  submitted: [],
+  skipped: [],
+  error: ["queued", "materials_approved"], // allow retry from a sane prior step
+};
+
+export class InvalidTransitionError extends Error {}
+
+export function transitionJobStatus(jobId: number, toStatus: JobStatus): void {
+  const row = db.prepare("SELECT status FROM jobs WHERE id = ?").get(jobId) as
+    | { status: JobStatus }
+    | undefined;
+  if (!row) throw new Error(`Job ${jobId} not found`);
+
+  const fromStatus = row.status;
+  if (!VALID_TRANSITIONS[fromStatus].includes(toStatus)) {
+    throw new InvalidTransitionError(
+      `Cannot transition job ${jobId} from ${fromStatus} to ${toStatus}`,
+    );
+  }
+
+  const tx = db.transaction(() => {
+    db.prepare("UPDATE jobs SET status = ?, updated_at = datetime('now') WHERE id = ?").run(
+      toStatus,
+      jobId,
+    );
+    db.prepare(
+      "INSERT INTO status_history (job_id, from_status, to_status) VALUES (?, ?, ?)",
+    ).run(jobId, fromStatus, toStatus);
+  });
+  tx();
+}

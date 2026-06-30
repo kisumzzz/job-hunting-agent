@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <title>档案设置 - Job Apply</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <nav>
+    <a href="/">职位队列</a>
+    <a href="/settings.html" class="active">档案设置</a>
+  </nav>
+  <h1>档案设置</h1>
+  <div class="card">
+    <form id="profile-form">
+      <label for="fullName">姓名</label>
+      <input type="text" id="fullName" name="fullName" />
+
+      <label for="email">邮箱</label>
+      <input type="email" id="email" name="email" />
+
+      <label for="phone">电话</label>
+      <input type="text" id="phone" name="phone" />
+
+      <label for="resumeData">简历数据（JSON：工作经历/技能/教育，先用 JSON 直接编辑）</label>
+      <textarea id="resumeData" name="resumeData" style="min-height: 220px; font-family: monospace;"></textarea>
+
+      <label for="coverLetterTemplate">求职信模板</label>
+      <textarea id="coverLetterTemplate" name="coverLetterTemplate"></textarea>
+
+      <label for="defaultAnswers">常见筛选问题默认答案（JSON：{"问题": "答案"}）</label>
+      <textarea id="defaultAnswers" name="defaultAnswers" style="font-family: monospace;"></textarea>
+
+      <button type="submit">保存</button>
+      <span id="save-status" style="margin-left: 12px; font-size: 13px; color: #16a34a;"></span>
+    </form>
+  </div>
+
+  <script src="/js/settings.js" type="module"></script>
+</body>
+</html>

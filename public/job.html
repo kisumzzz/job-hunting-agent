@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <title>职位详情 - Job Apply</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <nav>
+    <a href="/">职位队列</a>
+    <a href="/settings.html">档案设置</a>
+  </nav>
+
+  <div id="job-header" class="card">加载中…</div>
+
+  <div class="card">
+    <h2 style="margin-top:0;">申请材料</h2>
+    <div id="materials-actions">
+      <button id="generate-btn">生成材料</button>
+      <span id="generate-status" style="margin-left:12px;font-size:13px;"></span>
+    </div>
+
+    <div id="materials-editor" style="display:none;margin-top:16px;">
+      <label for="resumeSummary">简历摘要</label>
+      <textarea id="resumeSummary"></textarea>
+
+      <label for="resumeBullets">简历要点（每行一条）</label>
+      <textarea id="resumeBullets" style="min-height:140px;"></textarea>
+
+      <label for="coverLetter">求职信</label>
+      <textarea id="coverLetter" style="min-height:200px;"></textarea>
+
+      <label for="screeningAnswers">筛选问题问答（JSON：[{"question":"...","answer":"..."}]）</label>
+      <textarea id="screeningAnswers" style="min-height:160px;font-family:monospace;"></textarea>
+
+      <button id="save-btn">保存编辑</button>
+      <button id="approve-btn" style="background:#16a34a;">批准材料（允许进入填表）</button>
+      <span id="save-status" style="margin-left:12px;font-size:13px;"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0;">填表 / 审核 / 提交</h2>
+    <button id="run-btn">启动浏览器 Agent 填表</button>
+    <span id="run-status" style="margin-left:12px;font-size:13px;"></span>
+    <p style="font-size:13px;color:#666;">运行时会打开一个真实可见的浏览器窗口。Agent 填完后会停在提交按钮之前，不会自动提交——你需要在弹出的浏览器里亲自检查并点击提交，然后回到这里点下面的按钮记录。</p>
+    <button id="mark-submitted-btn" style="background:#16a34a;">我已在浏览器里手动提交</button>
+    <span id="submit-status" style="margin-left:12px;font-size:13px;"></span>
+
+    <h3>审计日志</h3>
+    <div id="audit-log" style="font-size:12px;font-family:monospace;max-height:300px;overflow:auto;background:#f8f8f8;padding:8px;border-radius:6px;"></div>
+  </div>
+
+  <script src="/js/job.js" type="module"></script>
+</body>
+</html>

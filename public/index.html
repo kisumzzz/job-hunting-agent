@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <title>职位队列 - Job Apply</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <nav>
+    <a href="/" class="active">职位队列</a>
+    <a href="/settings.html">档案设置</a>
+  </nav>
+  <h1>职位队列</h1>
+  <div class="rate-bar" id="rate-bar">加载限流状态…</div>
+
+  <div class="card">
+    <form id="add-job-form">
+      <label for="jobUrl">粘贴职位链接（LinkedIn 职位页 / Greenhouse / Lever / Workday 申请页）</label>
+      <input type="text" id="jobUrl" name="jobUrl" placeholder="https://..." />
+      <button type="submit">添加并抓取职位描述</button>
+      <span id="add-status" style="margin-left: 12px; font-size: 13px;"></span>
+    </form>
+  </div>
+
+  <div class="card">
+    <form id="search-form">
+      <label for="searchKeywords">LinkedIn 关键词搜索（每天限次数，结果需逐条人工批准才会继续处理）</label>
+      <input type="text" id="searchKeywords" name="searchKeywords" placeholder="例如: software engineer" />
+      <label for="searchLocation">地点（可选）</label>
+      <input type="text" id="searchLocation" name="searchLocation" placeholder="例如: San Francisco" />
+      <button type="submit">搜索</button>
+      <span id="search-status" style="margin-left: 12px; font-size: 13px;"></span>
+      <p style="font-size:12px;color:#888;">需要先运行一次 <code>npm run login</code> 手动登录 LinkedIn，登录态会保留在本机浏览器中复用。</p>
+    </form>
+  </div>
+
+  <div id="job-list"><div class="empty-state">加载中…</div></div>
+
+  <script src="/js/queue.js" type="module"></script>
+</body>
+</html>
