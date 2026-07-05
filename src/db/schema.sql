@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   match_score INTEGER,
   match_bucket TEXT,
   match_reasons TEXT,
+  posted_label TEXT, -- raw "posted X ago" text as shown on the LinkedIn results card
+  reposted INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'queued_for_approval' CHECK (status IN (
     'queued_for_approval', 'queued', 'materials_drafted', 'materials_approved',
     'form_filling', 'ready_for_review', 'submitted', 'skipped', 'error'

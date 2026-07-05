@@ -24,6 +24,8 @@ interface JobRow {
   match_score: number | null;
   match_bucket: JobMatchBucket;
   match_reasons: string | null;
+  posted_label: string | null;
+  reposted: number;
   status: Job["status"];
   submitted_at: string | null;
   created_at: string;
@@ -87,6 +89,8 @@ function rowToJob(row: JobRow): Job {
     matchScore: row.match_score,
     matchBucket: row.match_bucket,
     matchReasons: row.match_reasons ? JSON.parse(row.match_reasons) : [],
+    postedLabel: row.posted_label,
+    reposted: Boolean(row.reposted),
     status: row.status,
     submittedAt: row.submitted_at,
     createdAt: row.created_at,

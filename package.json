@@ -9,7 +9,7 @@
     "migrate": "tsx src/db/migrate.ts",
     "login": "tsx scripts/login.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/browser/*.test.ts"
+    "test": "node --import tsx --test src/browser/*.test.ts src/lib/*.test.ts"
   },
   "dependencies": {
     "@fastify/static": "^9.1.3",

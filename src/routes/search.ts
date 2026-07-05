@@ -9,9 +9,10 @@ import {
   searchLinkedInJobs,
   LinkedInLoginRequiredError,
 } from "../browser/linkedinSearch.js";
-import { getJob } from "../lib/repo.js";
+import { getJob, getProfile } from "../lib/repo.js";
 import { resolveMatchedExternalApplyForJob } from "../lib/extensionMatcher.js";
 import { findDuplicateJob } from "../lib/jobDedup.js";
+import { scoreJobMatch } from "../lib/jobMatch.js";
 import type { Job } from "../types.js";
 
 export async function searchRoutes(app: FastifyInstance): Promise<void> {
@@ -62,12 +63,15 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
         matchScore: row.match_score,
         matchBucket: row.match_bucket,
         matchReasons: row.match_reasons ? JSON.parse(row.match_reasons) : [],
+        postedLabel: row.posted_label,
+        reposted: Boolean(row.reposted),
         status: row.status,
         submittedAt: row.submitted_at,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       })) as Job[];
 
+      const profile = getProfile();
       const insertedIds: number[] = [];
       for (const result of results) {
         const matched = resolveMatchedExternalApplyForJob({
@@ -87,26 +91,36 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
           });
         if (existing) continue; // don't re-queue a job we've already seen
 
+        const match = profile
+          ? scoreJobMatch(profile, {
+              title: queueTitle,
+              location: result.location,
+              previewText: result.previewText,
+            })
+          : { score: null, bucket: null, reasons: [] };
+
         const insert = db
           .prepare(
             `INSERT INTO jobs (
                source, url, ats_type, title, company, location, description,
-               match_score, match_bucket, match_reasons, status
+               match_score, match_bucket, match_reasons, posted_label, reposted, status
              )
             VALUES (
-               'linkedin_search', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued_for_approval'
+               'linkedin_search', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued_for_approval'
              )`,
           )
           .run(
             queueUrl,
             queueAtsType,
             queueTitle,
+            result.company,
+            result.location,
             null,
-            null,
-            null,
-            null,
-            null,
-            JSON.stringify([]),
+            match.score,
+            match.bucket,
+            JSON.stringify(match.reasons),
+            result.postedLabel,
+            result.reposted ? 1 : 0,
           );
         const jobId = Number(insert.lastInsertRowid);
         db.prepare(

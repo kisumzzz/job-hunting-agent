@@ -10,6 +10,37 @@ const STATUS_LABELS = {
   error: "出错",
 };
 
+const MATCH_BUCKET_LABELS = {
+  strong_match: "强匹配",
+  consider: "可以考虑",
+  unlikely: "不太匹配",
+};
+
+const MATCH_BUCKET_COLORS = {
+  strong_match: "#16a34a",
+  consider: "#d97706",
+  unlikely: "#888",
+};
+
+function renderMatchBadge(job) {
+  if (job.matchBucket == null) return "";
+  const color = MATCH_BUCKET_COLORS[job.matchBucket] ?? "#888";
+  const label = MATCH_BUCKET_LABELS[job.matchBucket] ?? job.matchBucket;
+  const reasons = (job.matchReasons ?? []).join("；");
+  return `<div style="margin-top:4px;">
+    <span style="color:${color};font-weight:bold;">匹配度：${label}${job.matchScore != null ? ` (${job.matchScore})` : ""}</span>
+    ${reasons ? `<div style="font-size:12px;color:#666;">${reasons}</div>` : ""}
+  </div>`;
+}
+
+function renderPostedBadge(job) {
+  if (!job.postedLabel && !job.reposted) return "";
+  const parts = [];
+  if (job.postedLabel) parts.push(`发布时间：${job.postedLabel}`);
+  if (job.reposted) parts.push("<span style=\"color:#dc2626;\">重新发布</span>");
+  return `<div style="font-size:12px;color:#666;margin-top:2px;">${parts.join(" · ")}</div>`;
+}
+
 const LIST_VIEWS = {
   pending: {
     title: "职位队列",
@@ -90,6 +121,8 @@ async function loadJobs() {
         ${titleHtml}
         <div><span class="status-badge">${STATUS_LABELS[job.status] ?? job.status}</span></div>
         <div><a href="${job.url}" target="_blank" rel="noopener">${job.url}</a></div>
+        ${renderPostedBadge(job)}
+        ${renderMatchBadge(job)}
         ${approvalActions}
         ${
           job.description
