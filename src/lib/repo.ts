@@ -1,5 +1,6 @@
 import { db } from "../db/index.js";
 import type { AtsType, Job, JobMatchBucket, Materials, Profile } from "../types.js";
+import { applyProfileEnvFallbacks } from "./profileFallbacks.js";
 
 export function getJob(jobId: number): Job | undefined {
   const row = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as
@@ -58,7 +59,7 @@ export function getProfile(): Profile | undefined {
       }
     | undefined;
   if (!row) return undefined;
-  return {
+  return applyProfileEnvFallbacks({
     id: 1,
     fullName: row.full_name,
     email: row.email,
@@ -71,7 +72,7 @@ export function getProfile(): Profile | undefined {
     coverLetterTemplate: row.cover_letter_template,
     defaultAnswers: JSON.parse(row.default_answers_json),
     updatedAt: row.updated_at,
-  };
+  });
 }
 
 export function getMaterials(jobId: number): Materials | undefined {

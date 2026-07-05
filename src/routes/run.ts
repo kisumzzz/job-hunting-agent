@@ -4,7 +4,8 @@ import { openLinkedInEasyApply } from "../browser/linkedinEasyApply.js";
 import { runFormFillingAgent, RateLimitedError } from "../agent/loop.js";
 import { transitionJobStatus, InvalidTransitionError } from "../lib/statusMachine.js";
 import { logAuditEntry, getAuditLog } from "../lib/auditLog.js";
-import { getJob } from "../lib/repo.js";
+import { getJob, getProfile } from "../lib/repo.js";
+import { getMissingRequiredProfileFields } from "../lib/profileFallbacks.js";
 
 export async function runRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/jobs/:id/audit-log", async (request) => {
@@ -19,11 +20,19 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
   app.post("/api/jobs/:id/run", async (request, reply) => {
     const jobId = Number((request.params as { id: string }).id);
     const job = getJob(jobId);
+    const profile = getProfile();
     if (!job) return reply.code(404).send({ error: "Job not found" });
-    if (job.status !== "materials_approved") {
-      return reply
-        .code(409)
-        .send({ error: `Job must be materials_approved to run (current: ${job.status})` });
+    if (!profile) {
+      return reply.code(400).send({ error: "Profile not set up yet. Fill it in on the settings page first." });
+    }
+
+    const missingFields = getMissingRequiredProfileFields(profile);
+    if (missingFields.length > 0) {
+      return reply.code(400).send({
+        error:
+          `Candidate profile is missing required fields: ${missingFields.join(", ")}. ` +
+          `Save them in Settings or set PROFILE_FULL_NAME / PROFILE_EMAIL in .env.`,
+      });
     }
 
     const context = await getBrowserContext();

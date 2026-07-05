@@ -3,6 +3,7 @@ import { existsSync, copyFileSync, mkdirSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { db } from "../db/index.js";
+import { applyProfileEnvFallbacks } from "../lib/profileFallbacks.js";
 import type { Profile } from "../types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -24,7 +25,7 @@ interface ProfileRow {
 }
 
 function rowToProfile(row: ProfileRow): Profile {
-  return {
+  return applyProfileEnvFallbacks({
     id: 1,
     fullName: row.full_name,
     email: row.email,
@@ -37,7 +38,7 @@ function rowToProfile(row: ProfileRow): Profile {
     coverLetterTemplate: row.cover_letter_template,
     defaultAnswers: JSON.parse(row.default_answers_json),
     updatedAt: row.updated_at,
-  };
+  });
 }
 
 function ensureProfileRow(): void {
