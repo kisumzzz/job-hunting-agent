@@ -1,4 +1,5 @@
 import { db } from "../db/index.js";
+import { mergeManagedProfileDefaultAnswers } from "./profileDefaultAnswers.js";
 import type { AtsType, Job, JobMatchBucket, Materials, Profile } from "../types.js";
 import { applyProfileEnvFallbacks } from "./profileFallbacks.js";
 
@@ -59,18 +60,29 @@ export function getProfile(): Profile | undefined {
       }
     | undefined;
   if (!row) return undefined;
+  const resumeData = JSON.parse(row.resume_data_json);
+  const defaultAnswers = mergeManagedProfileDefaultAnswers(
+    {
+      fullName: row.full_name,
+      email: row.email,
+      phone: row.phone,
+      location: row.location ?? "",
+      resumeData,
+    },
+    JSON.parse(row.default_answers_json),
+  );
   return applyProfileEnvFallbacks({
     id: 1,
     fullName: row.full_name,
     email: row.email,
     phone: row.phone,
     location: row.location ?? "",
-    resumeData: JSON.parse(row.resume_data_json),
+    resumeData,
     resumePdfPath: row.resume_pdf_path,
     preferredWindowId: row.preferred_window_id,
     preferredExtensionWindowId: row.preferred_extension_window_id,
     coverLetterTemplate: row.cover_letter_template,
-    defaultAnswers: JSON.parse(row.default_answers_json),
+    defaultAnswers,
     updatedAt: row.updated_at,
   });
 }

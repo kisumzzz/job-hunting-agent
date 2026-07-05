@@ -3,6 +3,7 @@ import { existsSync, copyFileSync, mkdirSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { db } from "../db/index.js";
+import { mergeManagedProfileDefaultAnswers } from "../lib/profileDefaultAnswers.js";
 import { applyProfileEnvFallbacks } from "../lib/profileFallbacks.js";
 import type { Profile } from "../types.js";
 
@@ -25,18 +26,30 @@ interface ProfileRow {
 }
 
 function rowToProfile(row: ProfileRow): Profile {
+  const resumeData = JSON.parse(row.resume_data_json);
+  const defaultAnswers = mergeManagedProfileDefaultAnswers(
+    {
+      fullName: row.full_name,
+      email: row.email,
+      phone: row.phone,
+      location: row.location ?? "",
+      resumeData,
+    },
+    JSON.parse(row.default_answers_json),
+  );
+
   return applyProfileEnvFallbacks({
     id: 1,
     fullName: row.full_name,
     email: row.email,
     phone: row.phone,
     location: row.location ?? "",
-    resumeData: JSON.parse(row.resume_data_json),
+    resumeData,
     resumePdfPath: row.resume_pdf_path,
     preferredWindowId: row.preferred_window_id,
     preferredExtensionWindowId: row.preferred_extension_window_id,
     coverLetterTemplate: row.cover_letter_template,
-    defaultAnswers: JSON.parse(row.default_answers_json),
+    defaultAnswers,
     updatedAt: row.updated_at,
   });
 }
@@ -102,6 +115,10 @@ export async function profileRoutes(app: FastifyInstance): Promise<void> {
     ensureProfileRow();
     const { fullName, email, phone, location, resumeData, coverLetterTemplate, defaultAnswers } =
       request.body;
+    const mergedDefaultAnswers = mergeManagedProfileDefaultAnswers(
+      { fullName, email, phone, location, resumeData },
+      defaultAnswers,
+    );
     db.prepare(
       `UPDATE profile SET
         full_name = ?, email = ?, phone = ?, location = ?,
@@ -115,7 +132,7 @@ export async function profileRoutes(app: FastifyInstance): Promise<void> {
       location,
       JSON.stringify(resumeData),
       coverLetterTemplate,
-      JSON.stringify(defaultAnswers),
+      JSON.stringify(mergedDefaultAnswers),
     );
     const row = db.prepare("SELECT * FROM profile WHERE id = 1").get() as ProfileRow;
     return rowToProfile(row);
