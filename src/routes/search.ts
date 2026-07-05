@@ -8,11 +8,11 @@ import {
 import {
   searchLinkedInJobs,
   LinkedInLoginRequiredError,
-  InvalidLinkedInSearchInputError,
-  buildLinkedInSearchRequest,
 } from "../browser/linkedinSearch.js";
 import { getJob } from "../lib/repo.js";
 import { resolveMatchedExternalApplyForJob } from "../lib/extensionMatcher.js";
+import { findDuplicateJob } from "../lib/jobDedup.js";
+import type { Job } from "../types.js";
 
 export async function searchRoutes(app: FastifyInstance): Promise<void> {
   // Queues candidate jobs for human approval — nothing past this point
@@ -24,19 +24,8 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
     async (request, reply) => {
       const jobName = request.body.jobName?.trim() || request.body.keywords?.trim() || "";
       const location = request.body.location;
-      const level = Array.isArray(request.body.level) ? request.body.level : undefined;
       if (!jobName) {
         return reply.code(400).send({ error: "jobName is required" });
-      }
-
-      let searchRequest;
-      try {
-        searchRequest = buildLinkedInSearchRequest({ jobName, location, level });
-      } catch (err) {
-        if (err instanceof InvalidLinkedInSearchInputError) {
-          return reply.code(400).send({ error: err.message });
-        }
-        throw err;
       }
 
       const rateLimit = canStartLinkedInSearchRun();
@@ -48,21 +37,36 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
 
       let results;
       try {
-        results = await searchLinkedInJobs(
-          { jobName, location, level },
-          RATE_LIMITS.LINKEDIN_SEARCH_RESULTS_PER_RUN_CAP,
-        );
+        const maxResults =
+          RATE_LIMITS.LINKEDIN_SEARCH_RESULTS_PER_RUN_CAP <= 0
+            ? Number.MAX_SAFE_INTEGER
+            : RATE_LIMITS.LINKEDIN_SEARCH_RESULTS_PER_RUN_CAP;
+        results = await searchLinkedInJobs(jobName, location, maxResults);
       } catch (err) {
-        if (err instanceof InvalidLinkedInSearchInputError) {
-          return reply.code(400).send({ error: err.message });
-        }
         if (err instanceof LinkedInLoginRequiredError) {
           return reply.code(401).send({ error: err.message });
         }
         return reply.code(502).send({ error: `LinkedIn search failed: ${(err as Error).message}` });
       }
 
-      recordLinkedInSearchRun(searchRequest.label, results.length);
+      recordLinkedInSearchRun(jobName, results.length);
+      const existingJobs = db.prepare("SELECT * FROM jobs ORDER BY created_at DESC").all().map((row: any) => ({
+        id: row.id,
+        source: row.source,
+        url: row.url,
+        atsType: row.ats_type,
+        title: row.title,
+        company: row.company,
+        location: row.location,
+        description: row.description,
+        matchScore: row.match_score,
+        matchBucket: row.match_bucket,
+        matchReasons: row.match_reasons ? JSON.parse(row.match_reasons) : [],
+        status: row.status,
+        submittedAt: row.submitted_at,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      })) as Job[];
 
       const insertedIds: number[] = [];
       for (const result of results) {
@@ -74,9 +78,13 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
         const queueAtsType = matched?.atsType ?? "linkedin";
         const queueTitle = matched?.title ?? result.roughTitle;
 
-        const existing = db.prepare("SELECT id FROM jobs WHERE url = ?").get(queueUrl) as
-          | { id: number }
-          | undefined;
+        const existing =
+          (db.prepare("SELECT id FROM jobs WHERE url = ?").get(queueUrl) as { id: number } | undefined) ??
+          findDuplicateJob(existingJobs, {
+            url: result.url,
+            title: queueTitle,
+            company: null,
+          });
         if (existing) continue; // don't re-queue a job we've already seen
 
         const insert = db
@@ -85,7 +93,7 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
                source, url, ats_type, title, company, location, description,
                match_score, match_bucket, match_reasons, status
              )
-             VALUES (
+            VALUES (
                'linkedin_search', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued_for_approval'
              )`,
           )
@@ -93,26 +101,25 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
             queueUrl,
             queueAtsType,
             queueTitle,
-            result.company,
-            result.location,
-            result.previewText,
-            result.score,
-            result.recommendation,
-            JSON.stringify(result.reasons),
+            null,
+            null,
+            null,
+            null,
+            null,
+            JSON.stringify([]),
           );
         const jobId = Number(insert.lastInsertRowid);
         db.prepare(
           "INSERT INTO status_history (job_id, from_status, to_status) VALUES (?, NULL, 'queued_for_approval')",
         ).run(jobId);
         insertedIds.push(jobId);
+        existingJobs.push(getJob(jobId) as Job);
       }
 
       return {
         queuedCount: insertedIds.length,
         totalFound: results.length,
-        searchLabel: searchRequest.label,
-        searchUrl: searchRequest.searchUrl,
-        searchTags: searchRequest.tags,
+        searchLabel: jobName,
         jobs: insertedIds.map((id) => getJob(id)),
       };
     },

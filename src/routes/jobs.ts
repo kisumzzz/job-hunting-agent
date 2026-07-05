@@ -6,6 +6,7 @@ import { getJob } from "../lib/repo.js";
 import { transitionJobStatus, InvalidTransitionError } from "../lib/statusMachine.js";
 import type { AtsType, Job, JobMatchBucket } from "../types.js";
 import { resolveMatchedExternalApplyForJob } from "../lib/extensionMatcher.js";
+import { dedupeJobs, findDuplicateJob } from "../lib/jobDedup.js";
 import {
   enqueueResolveLinkedInExternalApply,
   waitForExtensionCommandResult,
@@ -91,7 +92,7 @@ function rowToJob(row: JobRow): Job {
 export async function jobsRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/jobs", async () => {
     const rows = db.prepare("SELECT * FROM jobs ORDER BY created_at DESC").all() as JobRow[];
-    return rows.map(rowToJob);
+    return dedupeJobs(rows.map(rowToJob));
   });
 
   app.get("/api/jobs/:id", async (request, reply) => {
@@ -135,6 +136,18 @@ export async function jobsRoutes(app: FastifyInstance): Promise<void> {
       scraped = await scrapeJobPosting(intakeUrl);
     } catch (err) {
       return reply.code(502).send({ error: `Failed to open/scrape URL: ${(err as Error).message}` });
+    }
+
+    const duplicate = findDuplicateJob(
+      (db.prepare("SELECT * FROM jobs ORDER BY created_at DESC").all() as JobRow[]).map(rowToJob),
+      {
+        url: intakeUrl,
+        title: scraped.title,
+        company: scraped.company,
+      },
+    );
+    if (duplicate) {
+      return reply.code(200).send(duplicate);
     }
 
     const insert = db
