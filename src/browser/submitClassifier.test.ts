@@ -30,6 +30,15 @@ test("allows known safe multi-page navigation buttons", () => {
   }
 });
 
+// Confirmed against a real Greenhouse posting: the agent clicked a
+// combobox's "Toggle flyout" icon button directly, and the default-deny
+// policy blocked it as if it were an unrecognized submit button, ending
+// the run early even though nothing was actually submittable yet.
+test("allows react-select's Toggle flyout icon button", () => {
+  const result = classifySubmitButton({ text: "Toggle flyout" });
+  assert.equal(result.blocked, false);
+});
+
 test("blocks ambiguous/unrecognized button text by default", () => {
   const ambiguousSamples = ["Apply now", "Apply", "Go", "Done", ""];
   for (const text of ambiguousSamples) {

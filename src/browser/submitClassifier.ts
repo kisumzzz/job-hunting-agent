@@ -59,6 +59,15 @@ const SAFE_NAVIGATION_PATTERNS: RegExp[] = [
   /^edit$/,
   /^cancel$/,
   /^close$/,
+  // Confirmed against a real Greenhouse posting: react-select comboboxes
+  // (see executor.ts's selectComboboxOption) render a small icon button
+  // labeled "Toggle flyout" next to the input to open/close the option
+  // list. It's structurally incapable of submitting anything — it's a
+  // dropdown widget's own open/close control — but the agent sometimes
+  // clicks it directly instead of using select_option, and the default-
+  // deny policy was blocking that and ending the run early as if it had
+  // hit a real submit boundary.
+  /^toggle flyout$/,
 ];
 
 export function classifySubmitButton(candidate: ClickCandidate): ClassifierResult {

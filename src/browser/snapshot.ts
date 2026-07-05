@@ -13,6 +13,7 @@ export interface FieldSnapshot {
   required: boolean;
   options: Array<{ value: string; label: string }> | null; // <select> only
   text: string | null; // visible text content, for buttons/links
+  isCombobox: boolean; // react-select-style custom dropdown (role="combobox") — see executor.ts's select_option handling
 }
 
 // Injected into the page once per snapshot to tag every currently-visible
@@ -80,6 +81,26 @@ const EXTRACT_FIELDS_SOURCE = `
       });
     }
 
+    var isCombobox = el.getAttribute("role") === "combobox";
+    var value;
+    if (isCombobox) {
+      // react-select-style widgets (confirmed against real Greenhouse
+      // postings) never populate the input's own .value on selection —
+      // they render the chosen option's text in a sibling "selected value"
+      // element instead, and leave a placeholder element (contributing no
+      // textContent) when nothing is selected. Climbing two parent levels
+      // reaches the shared container wrapping both, so its combined
+      // textContent is empty exactly when nothing has been picked yet, and
+      // otherwise IS the display text of whatever WAS picked — <input>
+      // elements never contribute their own value to textContent, so this
+      // isn't polluted by the (always-empty) raw input value.
+      var valueContainer = el.closest('[class*="value-container"]');
+      var hasValue = !!(valueContainer && valueContainer.className.indexOf("has-value") !== -1);
+      value = hasValue && valueContainer.textContent ? valueContainer.textContent.trim() : "";
+    } else {
+      value = tag === "select" || tag === "input" || tag === "textarea" ? el.value : null;
+    }
+
     fields.push({
       agentId: agentId,
       tag: tag,
@@ -88,11 +109,12 @@ const EXTRACT_FIELDS_SOURCE = `
       id: el.id || null,
       label: labelFor(el),
       placeholder: el.placeholder || null,
-      value: tag === "select" || tag === "input" || tag === "textarea" ? el.value : null,
+      value: value,
       checked: tag === "input" && (el.type === "checkbox" || el.type === "radio") ? el.checked : null,
       required: !!el.required,
       options: options,
       text: el.textContent ? el.textContent.trim().slice(0, 200) : null,
+      isCombobox: isCombobox,
     });
   }
   return fields;

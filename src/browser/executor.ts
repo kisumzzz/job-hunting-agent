@@ -1,4 +1,4 @@
-import type { Page } from "playwright";
+import type { Page, Locator } from "playwright";
 import { locatorForAgentId } from "./snapshot.js";
 import { classifySubmitButton } from "./submitClassifier.js";
 
@@ -41,14 +41,30 @@ export async function executeAction(page: Page, action: AgentAction): Promise<Ex
 
     case "type_text": {
       const locator = await locatorForAgentId(page, action.agentId);
+      const role = await locator.first().getAttribute("role").catch(() => null);
+      if (role === "combobox") {
+        // type_text's .fill() doesn't commit a value on these widgets, and
+        // leaves residual text sitting in the field that corrupts a later
+        // select_option attempt's own typing. Reject immediately rather
+        // than letting the model discover this the hard way.
+        return {
+          ok: false,
+          blocked: false,
+          message: `${action.agentId} is a dropdown widget (isCombobox: true) — use select_option with the desired option's visible text instead of type_text`,
+        };
+      }
       await locator.first().fill(action.text, { timeout: 10000 });
       return { ok: true, blocked: false, message: `Typed into ${action.agentId}` };
     }
 
     case "select_option": {
       const locator = await locatorForAgentId(page, action.agentId);
-      await locator.first().selectOption(action.value, { timeout: 10000 });
-      return { ok: true, blocked: false, message: `Selected option on ${action.agentId}` };
+      const role = await locator.first().getAttribute("role").catch(() => null);
+      if (role !== "combobox") {
+        await locator.first().selectOption(action.value, { timeout: 10000 });
+        return { ok: true, blocked: false, message: `Selected option on ${action.agentId}` };
+      }
+      return selectComboboxOption(page, action.agentId, locator.first(), action.value);
     }
 
     case "upload_file": {
@@ -93,4 +109,129 @@ export async function executeAction(page: Page, action: AgentAction): Promise<Ex
       return { ok: true, blocked: false, message: `Agent reported done: ${action.summary}` };
     }
   }
+}
+
+// Placeholder text a combobox's own value-container can show while nothing
+// is selected (see snapshot.ts) — a model that misreads that display text
+// as if it were a real, pickable option will otherwise loop forever trying
+// to "select" it.
+export const PLACEHOLDER_LIKE_VALUES = /^(select\.{0,3}|choose\.{0,3}|please select|--)$/i;
+
+// Materials often store screening answers as full sentences ("Yes — built
+// and deployed a production ReAct-based agentic AI system..."), but the
+// underlying combobox is frequently a plain Yes/No dropdown. Typing the
+// whole sentence into the widget's own filter matches neither "Yes" nor
+// "No", so it silently narrows to zero options — extracting a short leading
+// segment recovers from this without depending on the model reliably
+// shortening the answer itself.
+export function extractShortSelectValue(value: string): string {
+  const firstSegment = value.split(/\s[—-]\s|[.,]/)[0].trim();
+  if (firstSegment.length <= 40) return firstSegment;
+  return firstSegment.split(/\s+/)[0];
+}
+
+// Handles react-select-style custom dropdowns (role="combobox"), confirmed
+// against real Greenhouse postings (job-boards.greenhouse.io) — clicking
+// the input opens a role="listbox" containing role="option" children,
+// rendered via a React portal (so we search the whole frame, not just near
+// the input's own DOM position).
+async function selectComboboxOption(
+  page: Page,
+  agentId: string,
+  locator: Locator,
+  value: string,
+): Promise<ExecutionResult> {
+  if (PLACEHOLDER_LIKE_VALUES.test(value.trim())) {
+    return {
+      ok: false,
+      blocked: false,
+      message: `"${value}" looks like unselected placeholder text, not a real option — pass the actual answer you want (e.g. "Yes", "United States") for ${agentId}`,
+    };
+  }
+
+  const originalValue = value;
+  value = extractShortSelectValue(value);
+
+  const match = /^fr(\d+)-/.exec(agentId);
+  const frameIndex = match ? Number(match[1]) : 0;
+  const frame = page.frames()[frameIndex] ?? page.mainFrame();
+
+  // This same field, with this same code, reliably works on a fresh page
+  // but can intermittently fail deep into a long session with many prior
+  // interactions (a stray still-open menu from an earlier field, or
+  // lingering focus state). Pressing Escape and retrying once is a
+  // pragmatic backstop: costs nothing when the first attempt succeeds, and
+  // recovers a real fraction of the otherwise-intermittent failures.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.waitForTimeout(300);
+    }
+
+    // Triple-click selects the field's entire existing text (if any),
+    // rather than just placing a cursor — necessary because an earlier
+    // type_text attempt against this same combobox can leave residual
+    // text sitting in the input. Without clearing it first, the next
+    // line's pressSequentially would APPEND to that leftover text rather
+    // than replacing it, producing a search string that matches nothing.
+    await locator.click({ clickCount: 3, timeout: 10000 });
+    await page.waitForTimeout(300);
+    // Typing narrows long lists (e.g. Country's 200+ entries) down to a
+    // manageable set; harmless no-op for widgets that don't filter on input.
+    await locator.pressSequentially(value, { delay: 20 }).catch(() => {});
+
+    // A fixed wait here isn't reliable: fields backed by a static option
+    // list (Country, Degree, Yes/No questions) render near-instantly, but
+    // a real School/employer-name typeahead more likely fires a network
+    // search-as-you-type request. Poll instead of assuming a single
+    // duration fits both cases.
+    for (let waited = 0; waited < 2000; waited += 200) {
+      if ((await frame.locator('[role="option"]:visible').count()) > 0) break;
+      await page.waitForTimeout(200);
+    }
+
+    const optionCount = await frame.locator('[role="option"]:visible').count();
+    if (optionCount > 0) break;
+  }
+
+  const shortenedNote = value !== originalValue ? ` (shortened from "${originalValue.slice(0, 60)}...")` : "";
+
+  const options = frame.locator('[role="option"]:visible');
+  const count = await options.count();
+  if (count === 0) {
+    return {
+      ok: false,
+      blocked: false,
+      message: `No dropdown options appeared after opening combobox ${agentId} (tried twice)${shortenedNote}`,
+    };
+  }
+
+  let matchIndex = -1;
+  let exact = false;
+  for (let i = 0; i < count; i++) {
+    const text = ((await options.nth(i).textContent()) ?? "").trim().toLowerCase();
+    if (text === value.toLowerCase()) {
+      matchIndex = i;
+      exact = true;
+      break;
+    }
+    if (matchIndex === -1 && text.includes(value.toLowerCase())) {
+      matchIndex = i;
+    }
+  }
+
+  if (matchIndex === -1) {
+    return {
+      ok: false,
+      blocked: false,
+      message: `No option matching "${value}" found among ${count} visible options for ${agentId}${shortenedNote}`,
+    };
+  }
+
+  await options.nth(matchIndex).click({ timeout: 10000 });
+  return {
+    ok: true,
+    blocked: false,
+    message: `Selected "${value}" from dropdown ${agentId} (${exact ? "exact" : "partial"} match)${shortenedNote}`,
+  };
 }

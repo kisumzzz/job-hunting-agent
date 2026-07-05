@@ -177,7 +177,8 @@ export async function runFormFillingAgent(jobId: number, page: Page): Promise<Ru
 
     let haltOutcome: RunOutcome | null = null;
 
-    for (const toolCall of toolCalls) {
+    for (let callIndex = 0; callIndex < toolCalls.length; callIndex++) {
+      const toolCall = toolCalls[callIndex];
       let action: AgentAction;
       try {
         action = parseAction(toolCall, allowedFiles);
@@ -256,6 +257,27 @@ export async function runFormFillingAgent(jobId: number, page: Page): Promise<Ru
         // left unanswered — we're ending the conversation here regardless.
         transitionJobStatus(jobId, "ready_for_review");
         haltOutcome = { finalStatus: "ready_for_review", reason: result.message };
+        break;
+      }
+
+      // Opening a combobox (see executor.ts's selectComboboxOption) inserts
+      // a whole options listbox into the DOM and shifts everything after
+      // it, invalidating the positional agentIds every later action in
+      // this same batch was computed against — confirmed against a real
+      // application, where the first select_option calls in a batch
+      // succeeded and every one after them failed with "no options
+      // appeared" because the click landed on a now-stale element. Stop
+      // the batch here and let the next turn re-snapshot instead of
+      // continuing to act on a layout that's already moved.
+      if (action.type === "select_option" && callIndex < toolCalls.length - 1) {
+        for (let skipIndex = callIndex + 1; skipIndex < toolCalls.length; skipIndex++) {
+          messages.push({
+            role: "tool",
+            tool_call_id: toolCalls[skipIndex].id,
+            content:
+              "Skipped: a select_option action earlier in this batch likely changed the page layout. Re-check this field against the next snapshot instead.",
+          });
+        }
         break;
       }
     }

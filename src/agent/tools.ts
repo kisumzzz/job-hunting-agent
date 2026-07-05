@@ -35,12 +35,16 @@ export const AGENT_TOOLS = [
     type: "function" as const,
     function: {
       name: "select_option",
-      description: "Select an option in a native <select> dropdown by its value.",
+      description:
+        "Select an option in a dropdown — use this for BOTH native <select> elements AND custom dropdown widgets (fields where the snapshot shows isCombobox: true). For native selects, pass the option's value from the snapshot's options list. For comboboxes, pass the visible option text you want (e.g. 'United States', 'Yes') — this will open the dropdown and click the matching option for you. Never use type_text on a field where isCombobox is true; typing alone does not commit a value for those widgets.",
       parameters: {
         type: "object",
         properties: {
           agentId: { type: "string" },
-          value: { type: "string", description: "The option's value, from the snapshot's options list" },
+          value: {
+            type: "string",
+            description: "Native <select>: the option's value. Combobox: the visible option text to match.",
+          },
         },
         required: ["agentId", "value"],
       },

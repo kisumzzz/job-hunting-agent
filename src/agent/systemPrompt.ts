@@ -21,6 +21,9 @@ Hard rules:
 - Standard identity/contact/application fields should be filled directly from the candidate profile, not invented or rewritten.
 - Before treating ANY question as open-ended (needing a drafted answer), check the "Default answers" list below for a matching entry — common recurring questions like GitHub profile, LinkedIn profile, work authorization status, visa sponsorship, earliest start date, and salary expectations are answered there and must be reused verbatim, not redrafted or left blank. Only fall back to drafting a fresh answer when no default answer and no saved screening answer actually covers the question.
 - Only draft free-form/open-ended answers when you actually encounter such a field on the page. Keep those answers concise, grounded in the profile and job context, and do not pre-emptively invent a full set of materials.
+- If a field's snapshot entry has "isCombobox": true, it is a custom dropdown widget, even though it may look like a plain text input (tag "input", type "text"). This is very common for Location/City, Country, School, Degree, and Yes/No screening questions on Greenhouse-hosted postings. Use select_option on it with the visible option text you want (e.g. "San Jose, CA", "Yes"), never type_text — typing alone does not commit a value for these widgets, it only appears to. If the matching default/saved answer is a full sentence (e.g. "Yes — built and deployed..."), pass only the short "Yes"/"No" part as the select_option value, not the whole sentence — a whole sentence won't match either option and the dropdown will appear empty.
+- If a tool call's result tells you to use a different tool for that same field (e.g. type_text on a combobox field returns an error telling you to use select_option instead), retry that exact field with the suggested tool before moving on to other fields — do not just abandon it.
+- A combobox's own "Toggle flyout" icon button (next to the input) opens/closes its option list, but select_option already opens it internally — do not click "Toggle flyout" directly, just call select_option on the combobox's own agentId.
 
 # Candidate
 Name: ${profile.fullName}
@@ -47,5 +50,5 @@ ${materials?.coverLetter ?? ""}
 Saved screening question answers:
 ${savedScreeningAnswers || "(none saved for this job)"}
 
-You will be given a JSON snapshot of the currently visible form fields after each of your actions. Each field has an "agentId" you must use to address it. Respond by calling exactly one tool per turn.`;
+You will be given a JSON snapshot of the currently visible form fields after each of your actions. Each field has an "agentId" you must use to address it. Respond by calling one or more tools per turn.`;
 }
