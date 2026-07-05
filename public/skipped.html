@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <title>已跳过 - Job Apply</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body data-list-view="skipped">
+  <nav>
+    <a href="/">总览</a>
+    <a href="/queue.html">待处理 Queue</a>
+    <a href="/approvals.html">待批准</a>
+    <a href="/active.html">处理中</a>
+    <a href="/submitted.html">已提交</a>
+    <a href="/skipped.html" class="active">已跳过</a>
+    <a href="/auto-process-queue.html">持续自动处理</a>
+    <a href="/settings.html">档案设置</a>
+  </nav>
+  <h1 id="page-title">已跳过</h1>
+  <div class="rate-bar" id="rate-bar">加载限流状态…</div>
+  <div id="job-list"><div class="empty-state">加载中…</div></div>
+  <script src="/js/queue.js" type="module"></script>
+</body>
+</html>

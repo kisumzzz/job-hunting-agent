@@ -5,12 +5,18 @@
   <title>职位队列 - Job Apply</title>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
-<body>
+<body data-list-view="pending">
   <nav>
-    <a href="/" class="active">职位队列</a>
+    <a href="/" class="active">总览</a>
+    <a href="/queue.html">待处理 Queue</a>
+    <a href="/approvals.html">待批准</a>
+    <a href="/active.html">处理中</a>
+    <a href="/submitted.html">已提交</a>
+    <a href="/skipped.html">已跳过</a>
+    <a href="/auto-process-queue.html">持续自动处理</a>
     <a href="/settings.html">档案设置</a>
   </nav>
-  <h1>职位队列</h1>
+  <h1 id="page-title">职位队列</h1>
   <div class="rate-bar" id="rate-bar">加载限流状态…</div>
 
   <div class="card">

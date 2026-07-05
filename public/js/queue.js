@@ -10,6 +10,50 @@ const STATUS_LABELS = {
   error: "出错",
 };
 
+const LIST_VIEWS = {
+  pending: {
+    title: "职位队列",
+    empty: "当前没有待处理职位。",
+    filter: (job) => job.status !== "submitted" && job.status !== "skipped",
+  },
+  queue: {
+    title: "待处理 Queue",
+    empty: "当前没有待处理的 queue 职位。",
+    filter: (job) => job.status === "queued",
+  },
+  approvals: {
+    title: "待批准",
+    empty: "当前没有待批准职位。",
+    filter: (job) => job.status === "queued_for_approval",
+  },
+  active: {
+    title: "处理中",
+    empty: "当前没有处理中职位。",
+    filter: (job) =>
+      ["materials_drafted", "materials_approved", "form_filling", "ready_for_review", "error"].includes(job.status),
+  },
+  submitted: {
+    title: "已提交",
+    empty: "当前还没有已提交职位。",
+    filter: (job) => job.status === "submitted",
+  },
+  skipped: {
+    title: "已跳过",
+    empty: "当前还没有已跳过职位。",
+    filter: (job) => job.status === "skipped",
+  },
+  "auto-process-queue": {
+    title: "持续自动处理",
+    empty: "当前没有可自动处理的 queue 职位。",
+    filter: (job) => job.status === "queued" || job.status === "materials_drafted" || job.status === "materials_approved",
+  },
+};
+
+function currentViewConfig() {
+  const view = document.body.dataset.listView ?? "pending";
+  return LIST_VIEWS[view] ?? LIST_VIEWS.pending;
+}
+
 async function loadRateLimits() {
   const res = await fetch("/api/rate-limits");
   const data = await res.json();
@@ -19,10 +63,14 @@ async function loadRateLimits() {
 
 async function loadJobs() {
   const res = await fetch("/api/jobs");
-  const jobs = await res.json();
+  const allJobs = await res.json();
+  const viewConfig = currentViewConfig();
+  const jobs = allJobs.filter(viewConfig.filter);
   const list = document.getElementById("job-list");
+  const heading = document.getElementById("page-title");
+  if (heading) heading.textContent = viewConfig.title;
   if (jobs.length === 0) {
-    list.innerHTML = '<div class="empty-state">队列是空的。后续版本会支持在这里粘贴职位链接。</div>';
+    list.innerHTML = `<div class="empty-state">${viewConfig.empty}</div>`;
     return;
   }
   list.innerHTML = jobs
@@ -77,61 +125,66 @@ async function loadJobs() {
 const addJobForm = document.getElementById("add-job-form");
 const addStatus = document.getElementById("add-status");
 
-addJobForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const url = document.getElementById("jobUrl").value.trim();
-  if (!url) return;
+if (addJobForm && addStatus) {
+  addJobForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const urlInput = document.getElementById("jobUrl");
+    const url = urlInput?.value.trim();
+    if (!url) return;
 
-  addStatus.style.color = "#555";
-  addStatus.textContent = "正在打开并抓取职位描述…（浏览器窗口会短暂打开）";
+    addStatus.style.color = "#555";
+    addStatus.textContent = "正在打开并抓取职位描述…（浏览器窗口会短暂打开）";
 
-  const res = await fetch("/api/jobs", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
+    const res = await fetch("/api/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+
+    if (res.ok) {
+      addStatus.style.color = "#16a34a";
+      addStatus.textContent = "已添加到队列";
+      urlInput.value = "";
+      loadJobs();
+    } else {
+      const err = await res.json().catch(() => ({ error: "未知错误" }));
+      addStatus.style.color = "#dc2626";
+      addStatus.textContent = "失败：" + err.error;
+    }
   });
-
-  if (res.ok) {
-    addStatus.style.color = "#16a34a";
-    addStatus.textContent = "已添加到队列";
-    document.getElementById("jobUrl").value = "";
-    loadJobs();
-  } else {
-    const err = await res.json().catch(() => ({ error: "未知错误" }));
-    addStatus.style.color = "#dc2626";
-    addStatus.textContent = "失败：" + err.error;
-  }
-});
+}
 
 const searchForm = document.getElementById("search-form");
 const searchStatus = document.getElementById("search-status");
 
-searchForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const keywords = document.getElementById("searchKeywords").value.trim();
-  const location = document.getElementById("searchLocation").value.trim();
-  if (!keywords) return;
+if (searchForm && searchStatus) {
+  searchForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const keywords = document.getElementById("searchKeywords").value.trim();
+    const location = document.getElementById("searchLocation").value.trim();
+    if (!keywords) return;
 
-  searchStatus.style.color = "#555";
-  searchStatus.textContent = "正在搜索 LinkedIn（浏览器窗口会短暂打开）…";
+    searchStatus.style.color = "#555";
+    searchStatus.textContent = "正在搜索 LinkedIn（浏览器窗口会短暂打开）…";
 
-  const res = await fetch("/api/search/linkedin", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ keywords, location: location || undefined }),
+    const res = await fetch("/api/search/linkedin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keywords, location: location || undefined }),
+    });
+    const data = await res.json();
+
+    if (res.ok) {
+      searchStatus.style.color = "#16a34a";
+      searchStatus.textContent = `找到 ${data.totalFound} 条，新加入待批准队列 ${data.queuedCount} 条`;
+      loadJobs();
+      loadRateLimits();
+    } else {
+      searchStatus.style.color = "#dc2626";
+      searchStatus.textContent = "失败：" + data.error;
+    }
   });
-  const data = await res.json();
-
-  if (res.ok) {
-    searchStatus.style.color = "#16a34a";
-    searchStatus.textContent = `找到 ${data.totalFound} 条，新加入待批准队列 ${data.queuedCount} 条`;
-    loadJobs();
-    loadRateLimits();
-  } else {
-    searchStatus.style.color = "#dc2626";
-    searchStatus.textContent = "失败：" + data.error;
-  }
-});
+}
 
 loadRateLimits();
 loadJobs();
