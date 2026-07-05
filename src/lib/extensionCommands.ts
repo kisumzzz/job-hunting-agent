@@ -1,4 +1,4 @@
-import { detectAtsType } from "../browser/scrape.js";
+import { detectAtsType, normalizeApplicationUrl } from "../browser/scrape.js";
 import { logAuditEntry } from "./auditLog.js";
 import { getProfile } from "./repo.js";
 import { db } from "../db/index.js";
@@ -103,7 +103,15 @@ export function completeExtensionCommand(
   if (command.type === "resolve_linkedin_external_apply") {
     const jobId = command.payload.jobId;
     if (jobId !== null && result.ok && result.externalUrl) {
-      const atsType = detectAtsType(result.externalUrl);
+      // Confirmed against a real ArtosAI/Ashby link resolved from a
+      // LinkedIn job wrapping click: the extension hands back the job
+      // POSTING page (.../artosai/{id}), not the application FORM page
+      // (.../artosai/{id}/application) — without normalizing, the agent
+      // later navigates to a page with no application fields on it at
+      // all. scrapeJobPosting already normalizes for the paste-a-URL
+      // intake path; this is the same fix for the extension-resolved path.
+      const normalizedUrl = normalizeApplicationUrl(result.externalUrl);
+      const atsType = detectAtsType(normalizedUrl);
       db.prepare(
         `UPDATE jobs
             SET url = ?,
@@ -111,12 +119,12 @@ export function completeExtensionCommand(
                 title = COALESCE(?, title),
                 updated_at = datetime('now')
           WHERE id = ?`,
-      ).run(result.externalUrl, atsType, result.title ?? null, jobId);
+      ).run(normalizedUrl, atsType, result.title ?? null, jobId);
       logAuditEntry(
         jobId,
         "system",
         "extension_resolved_external_apply",
-        result.externalUrl,
+        normalizedUrl,
         [result.message, result.diagnostic].filter(Boolean).join(" | ") || `Extension resolved external apply (${atsType ?? "unknown"})`,
         "ok",
       );

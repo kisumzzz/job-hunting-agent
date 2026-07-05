@@ -53,9 +53,14 @@ async function tryResolveLinkedInExternalApplyWithoutJob(
 
   const result = await waitForExtensionCommandResult(command.id, 15_000);
   if (result?.ok && result.externalUrl) {
+    // See extensionCommands.ts's completeExtensionCommand for why this
+    // needs normalizing (Ashby's job-posting URL vs its application-form
+    // URL) — this is a second, separate path that resolves the same kind
+    // of link synchronously rather than via that async completion callback.
+    const normalizedUrl = normalizeApplicationUrl(result.externalUrl);
     return {
-      url: result.externalUrl,
-      atsType: detectAtsType(result.externalUrl),
+      url: normalizedUrl,
+      atsType: detectAtsType(normalizedUrl),
       reason: [result.message, result.diagnostic].filter(Boolean).join(" | ") || null,
     };
   }

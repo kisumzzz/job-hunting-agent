@@ -29,10 +29,22 @@ export function transitionJobStatus(jobId: number, toStatus: JobStatus): void {
   }
 
   const tx = db.transaction(() => {
-    db.prepare("UPDATE jobs SET status = ?, updated_at = datetime('now') WHERE id = ?").run(
-      toStatus,
-      jobId,
-    );
+    // submitted_at previously only got backfilled once at server startup
+    // (see db/index.ts's migrate()), from status_history — so marking a
+    // job submitted while the server was already running left it NULL
+    // until the next restart. Setting it directly on the transition into
+    // "submitted" is the actual fix; the startup backfill stays as a
+    // one-time repair for rows that predate this.
+    if (toStatus === "submitted") {
+      db.prepare(
+        "UPDATE jobs SET status = ?, submitted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?",
+      ).run(toStatus, jobId);
+    } else {
+      db.prepare("UPDATE jobs SET status = ?, updated_at = datetime('now') WHERE id = ?").run(
+        toStatus,
+        jobId,
+      );
+    }
     db.prepare(
       "INSERT INTO status_history (job_id, from_status, to_status) VALUES (?, ?, ?)",
     ).run(jobId, fromStatus, toStatus);
