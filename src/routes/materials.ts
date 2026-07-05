@@ -14,7 +14,7 @@ export async function materialsRoutes(app: FastifyInstance): Promise<void> {
 
   // Single non-agentic Claude call: profile + job description -> structured
   // draft materials. Nothing here touches the browser or the live application
-  // form — that only happens after the human edits and approves this output.
+  // form — that only happens when the human later runs the filler.
   app.post("/api/jobs/:id/materials/generate", async (request, reply) => {
     const jobId = Number((request.params as { id: string }).id);
     const job = getJob(jobId);
@@ -36,7 +36,7 @@ export async function materialsRoutes(app: FastifyInstance): Promise<void> {
     if (existing) {
       db.prepare(
         `UPDATE materials SET resume_summary = ?, resume_bullets_json = ?, cover_letter = ?,
-           screening_answers_json = ?, approved_at = NULL, updated_at = datetime('now')
+           screening_answers_json = ?, approved_at = datetime('now'), updated_at = datetime('now')
          WHERE job_id = ?`,
       ).run(
         generated.resumeSummary,
@@ -59,13 +59,15 @@ export async function materialsRoutes(app: FastifyInstance): Promise<void> {
     }
 
     if (job.status === "queued") {
-      transitionJobStatus(jobId, "materials_drafted");
+      transitionJobStatus(jobId, "materials_approved");
+    } else if (job.status === "materials_drafted") {
+      transitionJobStatus(jobId, "materials_approved");
     }
 
     return getMaterials(jobId);
   });
 
-  // Human edits before approval — does not touch job status.
+  // Human edits keep the job runnable — no separate approval click required.
   app.put<{
     Body: {
       resumeSummary: string;
@@ -84,15 +86,21 @@ export async function materialsRoutes(app: FastifyInstance): Promise<void> {
 
     db.prepare(
       `UPDATE materials SET resume_summary = ?, resume_bullets_json = ?, cover_letter = ?,
-         screening_answers_json = ?, updated_at = datetime('now')
+         screening_answers_json = ?, approved_at = datetime('now'), updated_at = datetime('now')
        WHERE job_id = ?`,
     ).run(resumeSummary, JSON.stringify(resumeBullets), coverLetter, JSON.stringify(screeningAnswers), jobId);
+
+    const job = getJob(jobId);
+    if (job?.status === "queued") {
+      transitionJobStatus(jobId, "materials_approved");
+    } else if (job?.status === "materials_drafted") {
+      transitionJobStatus(jobId, "materials_approved");
+    }
 
     return getMaterials(jobId);
   });
 
-  // The human gate between "AI drafted this" and "the form-filling agent may
-  // act on this." Required before the browser agent loop can run on this job.
+  // Kept for backward compatibility with older UI calls; approval is now implicit.
   app.post("/api/jobs/:id/materials/approve", async (request, reply) => {
     const jobId = Number((request.params as { id: string }).id);
     const materialsRow = db.prepare("SELECT id FROM materials WHERE job_id = ?").get(jobId) as
@@ -100,13 +108,18 @@ export async function materialsRoutes(app: FastifyInstance): Promise<void> {
       | undefined;
     if (!materialsRow) return reply.code(404).send({ error: "No materials to approve" });
 
-    try {
-      transitionJobStatus(jobId, "materials_approved");
-    } catch (err) {
-      if (err instanceof InvalidTransitionError) {
-        return reply.code(409).send({ error: err.message });
+    const job = getJob(jobId);
+    if (!job) return reply.code(404).send({ error: "Job not found" });
+
+    if (job.status !== "materials_approved") {
+      try {
+        transitionJobStatus(jobId, "materials_approved");
+      } catch (err) {
+        if (err instanceof InvalidTransitionError) {
+          return reply.code(409).send({ error: err.message });
+        }
+        throw err;
       }
-      throw err;
     }
 
     db.prepare("UPDATE materials SET approved_at = datetime('now') WHERE job_id = ?").run(jobId);

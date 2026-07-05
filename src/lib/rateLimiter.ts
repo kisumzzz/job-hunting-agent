@@ -6,6 +6,10 @@ const LINKEDIN_SEARCH_RESULTS_PER_RUN_CAP = Number(
   process.env.LINKEDIN_SEARCH_RESULTS_PER_RUN_CAP ?? 25,
 );
 
+function isUnlimited(cap: number): boolean {
+  return !Number.isFinite(cap) || cap <= 0;
+}
+
 // "Processed today" = jobs that entered form_filling today, per the plan
 // (counts re-attempts of an errored job once per actual form_filling entry,
 // not a separate manually-incremented counter).
@@ -20,7 +24,11 @@ export function getApplyCountToday(): number {
 
 export function canStartFormFilling(): { allowed: boolean; usedToday: number; cap: number } {
   const usedToday = getApplyCountToday();
-  return { allowed: usedToday < DAILY_APPLY_CAP, usedToday, cap: DAILY_APPLY_CAP };
+  return {
+    allowed: isUnlimited(DAILY_APPLY_CAP) ? true : usedToday < DAILY_APPLY_CAP,
+    usedToday,
+    cap: DAILY_APPLY_CAP,
+  };
 }
 
 export function getLinkedInSearchRunCountToday(): number {
@@ -38,11 +46,17 @@ export function canStartLinkedInSearchRun(): {
   cap: number;
 } {
   const usedToday = getLinkedInSearchRunCountToday();
-  return { allowed: usedToday < DAILY_LINKEDIN_SEARCH_RUN_CAP, usedToday, cap: DAILY_LINKEDIN_SEARCH_RUN_CAP };
+  return {
+    allowed: isUnlimited(DAILY_LINKEDIN_SEARCH_RUN_CAP) ? true : usedToday < DAILY_LINKEDIN_SEARCH_RUN_CAP,
+    usedToday,
+    cap: DAILY_LINKEDIN_SEARCH_RUN_CAP,
+  };
 }
 
 export function recordLinkedInSearchRun(query: string, resultCount: number): void {
-  const cappedCount = Math.min(resultCount, LINKEDIN_SEARCH_RESULTS_PER_RUN_CAP);
+  const cappedCount = isUnlimited(LINKEDIN_SEARCH_RESULTS_PER_RUN_CAP)
+    ? resultCount
+    : Math.min(resultCount, LINKEDIN_SEARCH_RESULTS_PER_RUN_CAP);
   db.prepare("INSERT INTO search_runs (query, result_count) VALUES (?, ?)").run(
     query,
     cappedCount,

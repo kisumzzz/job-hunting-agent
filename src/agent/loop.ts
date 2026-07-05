@@ -100,7 +100,6 @@ export async function runFormFillingAgent(jobId: number, page: Page): Promise<Ru
   const materials = getMaterials(jobId);
   if (!job) throw new Error("Job not found");
   if (!profile) throw new Error("Profile not set up");
-  if (!materials) throw new Error("No approved materials for this job");
 
   const allowedFiles = { resume: profile.resumePdfPath, coverLetter: null as string | null };
 

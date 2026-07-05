@@ -18,7 +18,6 @@ const generateBtn = document.getElementById("generate-btn");
 const generateStatus = document.getElementById("generate-status");
 const editor = document.getElementById("materials-editor");
 const saveBtn = document.getElementById("save-btn");
-const approveBtn = document.getElementById("approve-btn");
 const saveStatus = document.getElementById("save-status");
 
 let currentJob = null;
@@ -62,7 +61,7 @@ generateBtn.addEventListener("click", async () => {
   const res = await fetch(`/api/jobs/${jobId}/materials/generate`, { method: "POST" });
   if (res.ok) {
     generateStatus.style.color = "#16a34a";
-    generateStatus.textContent = "已生成，请检查并编辑";
+    generateStatus.textContent = "已生成并可直接进入填表；如有需要也可以先编辑";
     fillEditor(await res.json());
     loadJob();
   } else {
@@ -98,20 +97,8 @@ saveBtn.addEventListener("click", async () => {
   });
 
   saveStatus.style.color = res.ok ? "#16a34a" : "#dc2626";
-  saveStatus.textContent = res.ok ? "已保存" : "保存失败";
-});
-
-approveBtn.addEventListener("click", async () => {
-  const res = await fetch(`/api/jobs/${jobId}/materials/approve`, { method: "POST" });
-  if (res.ok) {
-    saveStatus.style.color = "#16a34a";
-    saveStatus.textContent = "材料已批准——可以进入填表步骤";
-    loadJob();
-  } else {
-    const err = await res.json().catch(() => ({ error: "未知错误" }));
-    saveStatus.style.color = "#dc2626";
-    saveStatus.textContent = "批准失败：" + err.error;
-  }
+  saveStatus.textContent = res.ok ? "已保存，当前材料可直接用于填表" : "保存失败";
+  if (res.ok) loadJob();
 });
 
 const runBtn = document.getElementById("run-btn");

@@ -58,7 +58,9 @@ async function loadRateLimits() {
   const res = await fetch("/api/rate-limits");
   const data = await res.json();
   const bar = document.getElementById("rate-bar");
-  bar.textContent = `今日投递：${data.apply.usedToday}/${data.apply.cap} · 今日 LinkedIn 搜索运行：${data.linkedinSearch.usedToday}/${data.linkedinSearch.cap}`;
+  const applyCap = Number(data.apply.cap) <= 0 ? "∞" : data.apply.cap;
+  const searchCap = Number(data.linkedinSearch.cap) <= 0 ? "∞" : data.linkedinSearch.cap;
+  bar.textContent = `今日投递：${data.apply.usedToday}/${applyCap} · 今日 LinkedIn 搜索运行：${data.linkedinSearch.usedToday}/${searchCap}`;
 }
 
 async function loadJobs() {
@@ -75,10 +77,7 @@ async function loadJobs() {
   }
   list.innerHTML = jobs
     .map((job) => {
-      const titleHtml =
-        job.status === "queued_for_approval"
-          ? `<strong>${job.title ?? "(未知职位)"}</strong> @ ${job.company ?? "(未知公司)"}`
-          : `<strong><a href="/job.html?id=${job.id}">${job.title ?? "(未知职位)"}</a></strong> @ ${job.company ?? "(未知公司)"}`;
+      const titleHtml = `<strong><a href="/job.html?id=${job.id}">${job.title ?? "(未知职位)"}</a></strong> @ ${job.company ?? "(未知公司)"}`;
       const approvalActions =
         job.status === "queued_for_approval"
           ? `<div style="margin-top:8px;">

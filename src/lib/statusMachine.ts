@@ -2,15 +2,15 @@ import { db } from "../db/index.js";
 import type { JobStatus } from "../types.js";
 
 const VALID_TRANSITIONS: Record<JobStatus, JobStatus[]> = {
-  queued_for_approval: ["queued", "skipped"],
-  queued: ["materials_drafted", "skipped", "error"],
-  materials_drafted: ["materials_approved", "skipped", "error"],
+  queued_for_approval: ["queued", "skipped", "form_filling"],
+  queued: ["materials_drafted", "materials_approved", "form_filling", "skipped", "error"],
+  materials_drafted: ["materials_approved", "form_filling", "skipped", "error"],
   materials_approved: ["form_filling", "skipped", "error"],
-  form_filling: ["ready_for_review", "error"],
-  ready_for_review: ["submitted", "skipped", "error"],
-  submitted: [],
-  skipped: [],
-  error: ["queued", "materials_approved"], // allow retry from a sane prior step
+  form_filling: ["form_filling", "ready_for_review", "error"],
+  ready_for_review: ["form_filling", "submitted", "skipped", "error"],
+  submitted: ["form_filling"],
+  skipped: ["form_filling"],
+  error: ["queued", "materials_drafted", "materials_approved", "form_filling"], // allow direct retry
 };
 
 export class InvalidTransitionError extends Error {}
