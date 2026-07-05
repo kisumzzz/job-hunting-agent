@@ -1,22 +1,71 @@
 import type { FastifyInstance } from "fastify";
 import { db } from "../db/index.js";
 import { canStartFormFilling, canStartLinkedInSearchRun } from "../lib/rateLimiter.js";
-import { scrapeJobPosting } from "../browser/scrape.js";
+import { detectAtsType, normalizeApplicationUrl, scrapeJobPosting } from "../browser/scrape.js";
 import { getJob } from "../lib/repo.js";
 import { transitionJobStatus, InvalidTransitionError } from "../lib/statusMachine.js";
-import type { Job } from "../types.js";
+import type { AtsType, Job, JobMatchBucket } from "../types.js";
+import { resolveMatchedExternalApplyForJob } from "../lib/extensionMatcher.js";
+import {
+  enqueueResolveLinkedInExternalApply,
+  waitForExtensionCommandResult,
+} from "../lib/extensionCommands.js";
 
 interface JobRow {
   id: number;
   source: Job["source"];
   url: string;
-  ats_type: string | null;
+  ats_type: AtsType;
   title: string | null;
   company: string | null;
+  location: string | null;
   description: string | null;
+  match_score: number | null;
+  match_bucket: JobMatchBucket;
+  match_reasons: string | null;
   status: Job["status"];
+  submitted_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+async function tryResolveLinkedInExternalApply(jobId: number, linkedinUrl: string): Promise<{
+  url: string;
+  atsType: AtsType;
+  reason: string | null;
+}> {
+  return tryResolveLinkedInExternalApplyWithoutJob(linkedinUrl, jobId);
+}
+
+async function tryResolveLinkedInExternalApplyWithoutJob(
+  linkedinUrl: string,
+  jobId: number | null = null,
+): Promise<{
+  url: string;
+  atsType: AtsType;
+  reason: string | null;
+}> {
+  const command = enqueueResolveLinkedInExternalApply(jobId, linkedinUrl);
+  if (!command) {
+    return { url: linkedinUrl, atsType: "linkedin", reason: "No preferred extension window is configured" };
+  }
+
+  const result = await waitForExtensionCommandResult(command.id, 15_000);
+  if (result?.ok && result.externalUrl) {
+    return {
+      url: result.externalUrl,
+      atsType: detectAtsType(result.externalUrl),
+      reason: [result.message, result.diagnostic].filter(Boolean).join(" | ") || null,
+    };
+  }
+
+  return {
+    url: linkedinUrl,
+    atsType: "linkedin",
+    reason:
+      [result?.message, result?.diagnostic].filter(Boolean).join(" | ") ||
+      "Extension could not resolve an external apply link from LinkedIn",
+  };
 }
 
 function rowToJob(row: JobRow): Job {
@@ -27,8 +76,13 @@ function rowToJob(row: JobRow): Job {
     atsType: row.ats_type,
     title: row.title,
     company: row.company,
+    location: row.location,
     description: row.description,
+    matchScore: row.match_score,
+    matchBucket: row.match_bucket,
+    matchReasons: row.match_reasons ? JSON.parse(row.match_reasons) : [],
     status: row.status,
+    submittedAt: row.submitted_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -57,9 +111,28 @@ export async function jobsRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: "A valid http(s) URL is required" });
     }
 
+    let intakeUrl = normalizeApplicationUrl(url);
+    let intakeAtsType = detectAtsType(intakeUrl);
+    if (intakeAtsType === "linkedin") {
+      const matched = resolveMatchedExternalApplyForJob({ url, title: null });
+      if (matched?.url) {
+        intakeUrl = normalizeApplicationUrl(matched.url);
+        intakeAtsType = matched.atsType;
+      } else {
+        const resolved = await tryResolveLinkedInExternalApplyWithoutJob(url);
+        if (resolved.atsType === "linkedin") {
+          return reply.code(422).send({
+            error: `Failed to resolve external apply from LinkedIn: ${resolved.reason ?? "unknown reason"}`,
+          });
+        }
+        intakeUrl = normalizeApplicationUrl(resolved.url);
+        intakeAtsType = detectAtsType(intakeUrl);
+      }
+    }
+
     let scraped;
     try {
-      scraped = await scrapeJobPosting(url);
+      scraped = await scrapeJobPosting(intakeUrl);
     } catch (err) {
       return reply.code(502).send({ error: `Failed to open/scrape URL: ${(err as Error).message}` });
     }
@@ -69,7 +142,7 @@ export async function jobsRoutes(app: FastifyInstance): Promise<void> {
         `INSERT INTO jobs (source, url, ats_type, title, company, description, status)
          VALUES ('manual_url', ?, ?, ?, ?, ?, 'queued')`,
       )
-      .run(url, scraped.atsType, scraped.title, scraped.company, scraped.description);
+      .run(intakeUrl, scraped.atsType ?? intakeAtsType, scraped.title, scraped.company, scraped.description);
 
     const jobId = Number(insert.lastInsertRowid);
     db.prepare(
@@ -91,16 +164,35 @@ export async function jobsRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(409).send({ error: `Job must be queued_for_approval (current: ${job.status})` });
     }
 
+    let scrapeUrl = normalizeApplicationUrl(job.url);
+    let scrapeAtsType = job.atsType ?? detectAtsType(job.url);
+    if (scrapeAtsType === "linkedin") {
+      const matched = resolveMatchedExternalApplyForJob(job);
+      if (matched?.url) {
+        scrapeUrl = normalizeApplicationUrl(matched.url);
+        scrapeAtsType = matched.atsType;
+      } else {
+        const resolved = await tryResolveLinkedInExternalApply(jobId, job.url);
+        if (resolved.atsType === "linkedin") {
+          return reply.code(422).send({
+            error: `Failed to resolve external apply from LinkedIn: ${resolved.reason ?? "unknown reason"}`,
+          });
+        }
+        scrapeUrl = normalizeApplicationUrl(resolved.url);
+        scrapeAtsType = detectAtsType(scrapeUrl);
+      }
+    }
+
     let scraped;
     try {
-      scraped = await scrapeJobPosting(job.url);
+      scraped = await scrapeJobPosting(scrapeUrl);
     } catch (err) {
       return reply.code(502).send({ error: `Failed to scrape URL: ${(err as Error).message}` });
     }
 
     db.prepare(
-      "UPDATE jobs SET title = ?, company = ?, description = ?, updated_at = datetime('now') WHERE id = ?",
-    ).run(scraped.title, scraped.company, scraped.description, jobId);
+      "UPDATE jobs SET url = ?, ats_type = ?, title = ?, company = ?, description = ?, updated_at = datetime('now') WHERE id = ?",
+    ).run(scrapeUrl, scraped.atsType ?? scrapeAtsType, scraped.title, scraped.company, scraped.description, jobId);
 
     transitionJobStatus(jobId, "queued");
     return getJob(jobId);
