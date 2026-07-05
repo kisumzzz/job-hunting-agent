@@ -7,7 +7,13 @@
 </head>
 <body>
   <nav>
-    <a href="/">职位队列</a>
+    <a href="/">总览</a>
+    <a href="/queue.html">待处理 Queue</a>
+    <a href="/approvals.html">待批准</a>
+    <a href="/active.html">处理中</a>
+    <a href="/submitted.html">已提交</a>
+    <a href="/skipped.html">已跳过</a>
+    <a href="/auto-process-queue.html">持续自动处理</a>
     <a href="/settings.html" class="active">档案设置</a>
   </nav>
   <h1>档案设置</h1>
@@ -22,6 +28,9 @@
       <label for="phone">电话</label>
       <input type="text" id="phone" name="phone" />
 
+      <label for="location">所在地（填城市，比如 "San Jose, CA"——用于表单里的 Location/City 字段）</label>
+      <input type="text" id="location" name="location" placeholder="San Jose, CA" />
+
       <label for="resumeData">简历数据（JSON：工作经历/技能/教育，先用 JSON 直接编辑）</label>
       <textarea id="resumeData" name="resumeData" style="min-height: 220px; font-family: monospace;"></textarea>
 
@@ -34,6 +43,50 @@
       <button type="submit">保存</button>
       <span id="save-status" style="margin-left: 12px; font-size: 13px; color: #16a34a;"></span>
     </form>
+  </div>
+
+  <div class="card">
+    <label for="resumePath">简历 PDF 路径（本机文件的绝对路径，会复制一份到本项目的 data/resumes/ 下）</label>
+    <div id="current-resume" style="font-size:13px;color:#666;margin-bottom:8px;"></div>
+    <input type="text" id="resumePath" placeholder="/Users/你的用户名/.../resume.pdf" />
+    <button id="save-resume-btn">设置简历文件</button>
+    <span id="resume-status" style="margin-left: 12px; font-size: 13px;"></span>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0;">浏览器会话</h2>
+    <p style="font-size:13px;color:#666;">
+      先在这里显式启动或接管主 Chrome 会话。后续填表会优先复用这个会话，并在同一个 window 里开新 tab。
+    </p>
+    <button id="ensure-browser-btn">启动 / 连接受控 Chrome</button>
+    <button id="refresh-browser-btn" style="background:#555;">刷新 windowId</button>
+    <span id="browser-status" style="margin-left: 12px; font-size: 13px;"></span>
+    <div id="preferred-window-controls" style="margin-top:12px;"></div>
+    <pre id="browser-session-output" style="margin-top:12px;white-space:pre-wrap;font-size:12px;color:#333;background:#f8fafc;padding:12px;border-radius:8px;min-height:84px;"></pre>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0;">Chrome Extension</h2>
+    <p style="font-size:13px;color:#666;">
+      这个面板显示由浏览器扩展主动同步过来的手动 Chrome windows/tabs。适合做“识别手动窗口”和“选择目标窗口”。
+    </p>
+    <div style="font-size:13px;color:#333;margin-bottom:8px;">
+      扩展目录：<code>chrome-extension/</code>
+    </div>
+    <button id="refresh-extension-btn" style="background:#555;">刷新 extension windows</button>
+    <span id="extension-status" style="margin-left: 12px; font-size: 13px;"></span>
+    <div id="preferred-extension-window-controls" style="margin-top:12px;"></div>
+    <pre id="extension-session-output" style="margin-top:12px;white-space:pre-wrap;font-size:12px;color:#333;background:#f8fafc;padding:12px;border-radius:8px;min-height:84px;"></pre>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0;">Selected Extension Window Context</h2>
+    <p style="font-size:13px;color:#666;">
+      这里显示当前已选 extension window 里的 active tab、LinkedIn job tab 和 best-effort 匹配到的外链 ATS tab。
+    </p>
+    <button id="refresh-extension-context-btn" style="background:#555;">刷新 context</button>
+    <span id="extension-context-status" style="margin-left: 12px; font-size: 13px;"></span>
+    <pre id="extension-context-output" style="margin-top:12px;white-space:pre-wrap;font-size:12px;color:#333;background:#f8fafc;padding:12px;border-radius:8px;min-height:84px;"></pre>
   </div>
 
   <script src="/js/settings.js" type="module"></script>

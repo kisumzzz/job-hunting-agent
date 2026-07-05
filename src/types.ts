@@ -1,3 +1,5 @@
+export type AtsType = "ashby" | "gem" | "greenhouse" | "lever" | "workday" | "linkedin" | null;
+
 export interface ResumeData {
   workHistory: Array<{
     company: string;
@@ -15,14 +17,33 @@ export interface Profile {
   fullName: string;
   email: string;
   phone: string;
+  location: string;
   resumeData: ResumeData;
   resumePdfPath: string | null;
+  preferredWindowId: number | null;
+  preferredExtensionWindowId: number | null;
   coverLetterTemplate: string;
   defaultAnswers: Record<string, string>;
   updatedAt: string;
 }
 
+export interface ExtensionTabSnapshot {
+  tabId: number;
+  url: string | null;
+  title: string | null;
+  active: boolean;
+}
+
+export interface ExtensionWindowSnapshot {
+  windowId: number;
+  focused: boolean;
+  windowType: string | null;
+  tabs: ExtensionTabSnapshot[];
+  lastSeenAt: string;
+}
+
 export type JobSource = "manual_url" | "ats_api" | "linkedin_search";
+export type JobMatchBucket = "strong_match" | "consider" | "unlikely" | null;
 
 export type JobStatus =
   | "queued_for_approval"
@@ -39,11 +60,16 @@ export interface Job {
   id: number;
   source: JobSource;
   url: string;
-  atsType: string | null;
+  atsType: AtsType;
   title: string | null;
   company: string | null;
+  location: string | null;
   description: string | null;
+  matchScore: number | null;
+  matchBucket: JobMatchBucket;
+  matchReasons: string[];
   status: JobStatus;
+  submittedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

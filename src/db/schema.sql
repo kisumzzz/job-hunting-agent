@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS profile (
   phone TEXT NOT NULL DEFAULT '',
   resume_data_json TEXT NOT NULL DEFAULT '{}', -- work history / skills / education, structured
   resume_pdf_path TEXT,
+  preferred_window_id INTEGER,
+  preferred_extension_window_id INTEGER,
   cover_letter_template TEXT NOT NULL DEFAULT '',
   default_answers_json TEXT NOT NULL DEFAULT '{}', -- common screening Q&A defaults
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -18,11 +20,16 @@ CREATE TABLE IF NOT EXISTS jobs (
   ats_type TEXT, -- 'greenhouse' | 'lever' | 'workday' | 'linkedin' | null (unknown)
   title TEXT,
   company TEXT,
+  location TEXT,
   description TEXT,
+  match_score INTEGER,
+  match_bucket TEXT,
+  match_reasons TEXT,
   status TEXT NOT NULL DEFAULT 'queued_for_approval' CHECK (status IN (
     'queued_for_approval', 'queued', 'materials_drafted', 'materials_approved',
     'form_filling', 'ready_for_review', 'submitted', 'skipped', 'error'
   )),
+  submitted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -68,8 +75,28 @@ CREATE TABLE IF NOT EXISTS search_runs (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS extension_windows (
+  window_id INTEGER PRIMARY KEY,
+  focused INTEGER NOT NULL DEFAULT 0,
+  window_type TEXT,
+  raw_json TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS extension_tabs (
+  tab_id INTEGER PRIMARY KEY,
+  window_id INTEGER NOT NULL REFERENCES extension_windows(window_id) ON DELETE CASCADE,
+  url TEXT,
+  title TEXT,
+  active INTEGER NOT NULL DEFAULT 0,
+  raw_json TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
 CREATE INDEX IF NOT EXISTS idx_status_history_job ON status_history(job_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_job ON audit_log(job_id);
 CREATE INDEX IF NOT EXISTS idx_status_history_to_status_created ON status_history(to_status, created_at);
 CREATE INDEX IF NOT EXISTS idx_search_runs_created ON search_runs(created_at);
+CREATE INDEX IF NOT EXISTS idx_extension_windows_last_seen ON extension_windows(last_seen_at);
+CREATE INDEX IF NOT EXISTS idx_extension_tabs_window_id ON extension_tabs(window_id);

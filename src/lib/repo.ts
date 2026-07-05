@@ -1,5 +1,5 @@
 import { db } from "../db/index.js";
-import type { Job, Materials, Profile } from "../types.js";
+import type { AtsType, Job, JobMatchBucket, Materials, Profile } from "../types.js";
 
 export function getJob(jobId: number): Job | undefined {
   const row = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as
@@ -7,11 +7,16 @@ export function getJob(jobId: number): Job | undefined {
         id: number;
         source: Job["source"];
         url: string;
-        ats_type: string | null;
+        ats_type: AtsType;
         title: string | null;
         company: string | null;
+        location: string | null;
         description: string | null;
+        match_score: number | null;
+        match_bucket: JobMatchBucket;
+        match_reasons: string | null;
         status: Job["status"];
+        submitted_at: string | null;
         created_at: string;
         updated_at: string;
       }
@@ -24,8 +29,13 @@ export function getJob(jobId: number): Job | undefined {
     atsType: row.ats_type,
     title: row.title,
     company: row.company,
+    location: row.location,
     description: row.description,
+    matchScore: row.match_score,
+    matchBucket: row.match_bucket,
+    matchReasons: row.match_reasons ? JSON.parse(row.match_reasons) : [],
     status: row.status,
+    submittedAt: row.submitted_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -37,8 +47,11 @@ export function getProfile(): Profile | undefined {
         full_name: string;
         email: string;
         phone: string;
+        location: string | null;
         resume_data_json: string;
         resume_pdf_path: string | null;
+        preferred_window_id: number | null;
+        preferred_extension_window_id: number | null;
         cover_letter_template: string;
         default_answers_json: string;
         updated_at: string;
@@ -50,8 +63,11 @@ export function getProfile(): Profile | undefined {
     fullName: row.full_name,
     email: row.email,
     phone: row.phone,
+    location: row.location ?? "",
     resumeData: JSON.parse(row.resume_data_json),
     resumePdfPath: row.resume_pdf_path,
+    preferredWindowId: row.preferred_window_id,
+    preferredExtensionWindowId: row.preferred_extension_window_id,
     coverLetterTemplate: row.cover_letter_template,
     defaultAnswers: JSON.parse(row.default_answers_json),
     updatedAt: row.updated_at,

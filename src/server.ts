@@ -9,6 +9,7 @@ import { jobsRoutes } from "./routes/jobs.js";
 import { materialsRoutes } from "./routes/materials.js";
 import { runRoutes } from "./routes/run.js";
 import { searchRoutes } from "./routes/search.js";
+import { extensionRoutes } from "./routes/extension.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -25,6 +26,7 @@ await app.register(jobsRoutes);
 await app.register(materialsRoutes);
 await app.register(runRoutes);
 await app.register(searchRoutes);
+await app.register(extensionRoutes);
 
 const port = Number(process.env.PORT ?? 3000);
 await app.listen({ port, host: "127.0.0.1" });

@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Job Apply Bridge",
+  "version": "0.1.0",
+  "description": "Sync manually opened Chrome windows/tabs to the local Job Apply app.",
+  "permissions": ["tabs", "windows", "alarms", "scripting", "activeTab"],
+  "host_permissions": ["<all_urls>", "http://127.0.0.1:3000/*", "http://localhost:3000/*", "https://www.linkedin.com/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Job Apply Bridge",
+    "default_popup": "popup.html"
+  }
+}
