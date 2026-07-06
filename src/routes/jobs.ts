@@ -25,6 +25,7 @@ interface JobRow {
   match_bucket: JobMatchBucket;
   match_reasons: string | null;
   posted_label: string | null;
+  posted_date: string | null;
   reposted: number;
   status: Job["status"];
   submitted_at: string | null;
@@ -90,6 +91,7 @@ function rowToJob(row: JobRow): Job {
     matchBucket: row.match_bucket,
     matchReasons: row.match_reasons ? JSON.parse(row.match_reasons) : [],
     postedLabel: row.posted_label,
+    postedDate: row.posted_date,
     reposted: Boolean(row.reposted),
     status: row.status,
     submittedAt: row.submitted_at,
@@ -111,48 +113,44 @@ export async function jobsRoutes(app: FastifyInstance): Promise<void> {
     return job;
   });
 
-  // Paste-a-single-URL intake: this is a one-page, human-chosen action
-  // (no batch enumeration involved), so it goes straight to "queued" rather
-  // than through the queued_for_approval gate that LinkedIn search results
-  // require.
+  // Manual correction for title/company — scraping (or a search result's
+  // rough guess) doesn't always get these right, and there's otherwise no
+  // way to fix them short of re-scraping the whole job.
+  app.patch<{ Body: { title?: string; company?: string } }>("/api/jobs/:id", async (request, reply) => {
+    const id = Number((request.params as { id: string }).id);
+    const job = getJob(id);
+    if (!job) return reply.code(404).send({ error: "Job not found" });
+
+    const { title, company } = request.body;
+    if (title === undefined && company === undefined) {
+      return reply.code(400).send({ error: "title or company is required" });
+    }
+
+    db.prepare(
+      "UPDATE jobs SET title = COALESCE(?, title), company = COALESCE(?, company), updated_at = datetime('now') WHERE id = ?",
+    ).run(title ?? null, company ?? null, id);
+
+    return getJob(id);
+  });
+
+  // Paste-a-single-URL intake: create a queue item immediately, without
+  // opening the page or scraping details up front. The heavier work
+  // happens later when the human explicitly runs the queued job.
   app.post<{ Body: { url: string } }>("/api/jobs", async (request, reply) => {
     const { url } = request.body;
     if (!url || !/^https?:\/\//.test(url)) {
       return reply.code(400).send({ error: "A valid http(s) URL is required" });
     }
 
-    let intakeUrl = normalizeApplicationUrl(url);
-    let intakeAtsType = detectAtsType(intakeUrl);
-    if (intakeAtsType === "linkedin") {
-      const matched = resolveMatchedExternalApplyForJob({ url, title: null });
-      if (matched?.url) {
-        intakeUrl = normalizeApplicationUrl(matched.url);
-        intakeAtsType = matched.atsType;
-      } else {
-        const resolved = await tryResolveLinkedInExternalApplyWithoutJob(url);
-        if (resolved.atsType === "linkedin") {
-          return reply.code(422).send({
-            error: `Failed to resolve external apply from LinkedIn: ${resolved.reason ?? "unknown reason"}`,
-          });
-        }
-        intakeUrl = normalizeApplicationUrl(resolved.url);
-        intakeAtsType = detectAtsType(intakeUrl);
-      }
-    }
-
-    let scraped;
-    try {
-      scraped = await scrapeJobPosting(intakeUrl);
-    } catch (err) {
-      return reply.code(502).send({ error: `Failed to open/scrape URL: ${(err as Error).message}` });
-    }
+    const intakeUrl = normalizeApplicationUrl(url);
+    const intakeAtsType = detectAtsType(intakeUrl);
 
     const duplicate = findDuplicateJob(
       (db.prepare("SELECT * FROM jobs ORDER BY created_at DESC").all() as JobRow[]).map(rowToJob),
       {
         url: intakeUrl,
-        title: scraped.title,
-        company: scraped.company,
+        title: null,
+        company: null,
       },
     );
     if (duplicate) {
@@ -161,10 +159,10 @@ export async function jobsRoutes(app: FastifyInstance): Promise<void> {
 
     const insert = db
       .prepare(
-        `INSERT INTO jobs (source, url, ats_type, title, company, description, status)
-         VALUES ('manual_url', ?, ?, ?, ?, ?, 'queued')`,
+        `INSERT INTO jobs (source, url, ats_type, status)
+         VALUES ('manual_url', ?, ?, 'queued')`,
       )
-      .run(intakeUrl, scraped.atsType ?? intakeAtsType, scraped.title, scraped.company, scraped.description);
+      .run(intakeUrl, intakeAtsType);
 
     const jobId = Number(insert.lastInsertRowid);
     db.prepare(

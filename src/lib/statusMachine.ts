@@ -2,15 +2,23 @@ import { db } from "../db/index.js";
 import type { JobStatus } from "../types.js";
 
 const VALID_TRANSITIONS: Record<JobStatus, JobStatus[]> = {
-  queued_for_approval: ["queued", "skipped", "form_filling"],
-  queued: ["materials_drafted", "materials_approved", "form_filling", "skipped", "error"],
-  materials_drafted: ["materials_approved", "form_filling", "skipped", "error"],
-  materials_approved: ["form_filling", "skipped", "error"],
-  form_filling: ["form_filling", "ready_for_review", "error"],
+  // "submitted" is reachable directly from every other status — the actual
+  // submit click always happens by hand, outside this tool entirely, so by
+  // the time a human tells us a job is submitted, whatever state it was
+  // sitting in here is just stale bookkeeping, not a real blocker.
+  //
+  // "skipped" is likewise reachable from every other status — a human
+  // deciding they no longer want to pursue a job is a valid call at any
+  // point in the pipeline, not just before it's been touched.
+  queued_for_approval: ["queued", "skipped", "form_filling", "submitted"],
+  queued: ["materials_drafted", "materials_approved", "form_filling", "skipped", "error", "submitted"],
+  materials_drafted: ["materials_approved", "form_filling", "skipped", "error", "submitted"],
+  materials_approved: ["form_filling", "skipped", "error", "submitted"],
+  form_filling: ["form_filling", "ready_for_review", "skipped", "error", "submitted"],
   ready_for_review: ["form_filling", "submitted", "skipped", "error"],
-  submitted: ["form_filling"],
-  skipped: ["form_filling"],
-  error: ["queued", "materials_drafted", "materials_approved", "form_filling"], // allow direct retry
+  submitted: ["form_filling", "skipped"],
+  skipped: ["form_filling", "submitted"],
+  error: ["queued", "materials_drafted", "materials_approved", "form_filling", "skipped", "submitted"], // allow direct retry
 };
 
 export class InvalidTransitionError extends Error {}

@@ -14,6 +14,7 @@ export interface FieldSnapshot {
   options: Array<{ value: string; label: string }> | null; // <select> only
   text: string | null; // visible text content, for buttons/links
   isCombobox: boolean; // react-select-style custom dropdown (role="combobox") — see executor.ts's select_option handling
+  isYesNoToggle: boolean; // Ashby-style paired Yes/No <button>s — see executor.ts's select_option handling
 }
 
 // Injected into the page once per snapshot to tag every currently-visible
@@ -56,6 +57,17 @@ const EXTRACT_FIELDS_SOURCE = `
       var labelledEl = document.getElementById(ariaLabelledBy);
       if (labelledEl && labelledEl.textContent) return labelledEl.textContent.trim();
     }
+    // Confirmed against a real Ashby posting: some question wrappers have a
+    // real <label> child whose "for" points at a hidden/synthetic control's
+    // id rather than the actual interactive element's own id (which often
+    // has no id at all), so neither check above finds it. Climbing to the
+    // nearest field-like wrapper and reading ITS label child directly
+    // covers that case without depending on for/id matching up.
+    var container = el.closest('[class*="field"], fieldset');
+    if (container) {
+      var containerLabel = container.querySelector("label");
+      if (containerLabel && containerLabel.textContent) return containerLabel.textContent.trim();
+    }
     return null;
   }
 
@@ -63,11 +75,76 @@ const EXTRACT_FIELDS_SOURCE = `
     document.querySelectorAll('input, textarea, select, button, [role="button"], input[type="submit"], input[type="button"]'),
   );
 
+  // Confirmed against a real Ashby posting (FluidStack): boolean questions
+  // render as two sibling <button>s reading exactly "Yes"/"No" with no
+  // radio/checkbox semantics of their own — not associated with any label
+  // via id/for, and not reachable through any tool except a raw click,
+  // which the submit classifier then blocks by default (bare "yes"/"no"
+  // isn't distinguishable there from a real confirm-to-submit dialog).
+  // Detected up front and exposed as ONE select_option-able field per pair,
+  // the same way react-select comboboxes are — see executor.ts.
+  var allButtons = Array.from(document.querySelectorAll("button"));
+  var yesNoEntriesByContainer = new Map();
+  for (var bIdx = 0; bIdx < allButtons.length; bIdx++) {
+    var btn = allButtons[bIdx];
+    var btnText = (btn.textContent || "").trim().toLowerCase();
+    if (btnText !== "yes" && btnText !== "no") continue;
+    var btnContainer = btn.parentElement;
+    if (!btnContainer) continue;
+    var btnEntry = yesNoEntriesByContainer.get(btnContainer) || {};
+    if (btnText === "yes") btnEntry.yesBtn = btn;
+    else btnEntry.noBtn = btn;
+    yesNoEntriesByContainer.set(btnContainer, btnEntry);
+  }
+  var yesNoButtonToContainer = new Map();
+  yesNoEntriesByContainer.forEach(function (entry, container) {
+    // Only treat it as a toggle pair when BOTH buttons are direct siblings
+    // under the same parent — a lone "Yes" or "No" button elsewhere isn't
+    // structurally guaranteed to mean the same thing.
+    if (entry.yesBtn && entry.noBtn) {
+      yesNoButtonToContainer.set(entry.yesBtn, container);
+      yesNoButtonToContainer.set(entry.noBtn, container);
+    }
+  });
+  var emittedYesNoContainers = new Set();
+
   var fields = [];
   var i = 0;
   for (var idx = 0; idx < candidates.length; idx++) {
     var el = candidates[idx];
     if (!isVisible(el) || el.disabled) continue;
+
+    var yesNoContainer = yesNoButtonToContainer.get(el);
+    if (yesNoContainer) {
+      if (emittedYesNoContainers.has(yesNoContainer)) continue;
+      emittedYesNoContainers.add(yesNoContainer);
+
+      var groupAgentId = framePrefix + "-f-" + i;
+      yesNoContainer.setAttribute("data-agent-id", groupAgentId);
+      yesNoContainer.setAttribute("data-agent-kind", "yesno");
+      i++;
+
+      fields.push({
+        agentId: groupAgentId,
+        tag: "yesno",
+        type: null,
+        name: null,
+        id: null,
+        label: labelFor(yesNoContainer),
+        placeholder: null,
+        value: null,
+        checked: null,
+        required: false,
+        options: [
+          { value: "Yes", label: "Yes" },
+          { value: "No", label: "No" },
+        ],
+        text: null,
+        isCombobox: false,
+        isYesNoToggle: true,
+      });
+      continue;
+    }
 
     var agentId = framePrefix + "-f-" + i;
     el.setAttribute("data-agent-id", agentId);
@@ -115,6 +192,7 @@ const EXTRACT_FIELDS_SOURCE = `
       options: options,
       text: el.textContent ? el.textContent.trim().slice(0, 200) : null,
       isCombobox: isCombobox,
+      isYesNoToggle: false,
     });
   }
   return fields;

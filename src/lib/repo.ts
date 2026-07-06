@@ -18,6 +18,7 @@ export function getJob(jobId: number): Job | undefined {
         match_bucket: JobMatchBucket;
         match_reasons: string | null;
         posted_label: string | null;
+        posted_date: string | null;
         reposted: number;
         status: Job["status"];
         submitted_at: string | null;
@@ -39,6 +40,7 @@ export function getJob(jobId: number): Job | undefined {
     matchBucket: row.match_bucket,
     matchReasons: row.match_reasons ? JSON.parse(row.match_reasons) : [],
     postedLabel: row.posted_label,
+    postedDate: row.posted_date,
     reposted: Boolean(row.reposted),
     status: row.status,
     submittedAt: row.submitted_at,

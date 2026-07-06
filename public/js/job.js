@@ -37,10 +37,17 @@ function renderMatchBadge(job) {
 }
 
 function renderPostedBadge(job) {
-  if (!job.postedLabel && !job.reposted) return "";
+  if (!job.postedLabel && !job.postedDate && !job.reposted) return "";
   const parts = [];
-  if (job.postedLabel) parts.push(`发布时间：${job.postedLabel}`);
-  if (job.reposted) parts.push("<span style=\"color:#dc2626;\">重新发布</span>");
+  const dateText = job.postedDate ? `${job.postedDate}${job.postedLabel ? `（${job.postedLabel}）` : ""}` : job.postedLabel;
+  if (dateText) parts.push(`发布时间：${dateText}`);
+  // Always shown as its own tag when reposted, regardless of whether a date
+  // was resolved — this is the signal itself, not just extra context on it.
+  if (job.reposted) {
+    parts.push(
+      '<span style="color:#fff;background:#dc2626;padding:1px 6px;border-radius:3px;font-weight:bold;">Reposted</span>',
+    );
+  }
   return `<div style="font-size:12px;color:#666;margin-top:2px;">${parts.join(" · ")}</div>`;
 }
 
@@ -61,12 +68,66 @@ async function loadJob() {
   }
   currentJob = await res.json();
   headerEl.innerHTML = `
-    <strong>${currentJob.title ?? "(未知职位)"}</strong> @ ${currentJob.company ?? "(未知公司)"}
-    <div><span class="status-badge">${STATUS_LABELS[currentJob.status] ?? currentJob.status}</span></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px;">
+      <input type="text" id="edit-title" value="${escapeHtml(currentJob.title ?? "")}" placeholder="职位名称" style="font-weight:bold;font-size:16px;flex:2;min-width:180px;" />
+      <span>@</span>
+      <input type="text" id="edit-company" value="${escapeHtml(currentJob.company ?? "")}" placeholder="公司名称" style="flex:1;min-width:120px;" />
+      <button id="save-title-company-btn">保存</button>
+      <span id="title-company-status" style="font-size:12px;"></span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span class="status-badge">${STATUS_LABELS[currentJob.status] ?? currentJob.status}</span>
+      ${
+        currentJob.status === "skipped"
+          ? ""
+          : `<button id="skip-btn" style="background:#888;">跳过</button><span id="skip-status" style="font-size:12px;"></span>`
+      }
+    </div>
     <div><a href="${currentJob.url}" target="_blank" rel="noopener">${currentJob.url}</a></div>
     ${renderPostedBadge(currentJob)}
     ${renderMatchBadge(currentJob)}
   `;
+
+  // Skipping is allowed from any status — a human deciding not to pursue a
+  // job is valid at any point in the pipeline, not just before it's queued.
+  document.getElementById("skip-btn")?.addEventListener("click", async () => {
+    const skipStatus = document.getElementById("skip-status");
+    skipStatus.style.color = "#555";
+    skipStatus.textContent = "处理中…";
+    const res = await fetch(`/api/jobs/${jobId}/skip`, { method: "POST" });
+    if (res.ok) {
+      loadJob();
+    } else {
+      const err = await res.json().catch(() => ({ error: "未知错误" }));
+      skipStatus.style.color = "#dc2626";
+      skipStatus.textContent = "失败：" + err.error;
+    }
+  });
+
+  document.getElementById("save-title-company-btn").addEventListener("click", async () => {
+    const titleCompanyStatus = document.getElementById("title-company-status");
+    const title = document.getElementById("edit-title").value.trim();
+    const company = document.getElementById("edit-company").value.trim();
+
+    titleCompanyStatus.style.color = "#555";
+    titleCompanyStatus.textContent = "保存中…";
+
+    const res = await fetch(`/api/jobs/${jobId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, company }),
+    });
+
+    if (res.ok) {
+      currentJob = await res.json();
+      titleCompanyStatus.style.color = "#16a34a";
+      titleCompanyStatus.textContent = "已保存";
+    } else {
+      const err = await res.json().catch(() => ({ error: "未知错误" }));
+      titleCompanyStatus.style.color = "#dc2626";
+      titleCompanyStatus.textContent = "失败：" + err.error;
+    }
+  });
 }
 
 function fillEditor(materials) {

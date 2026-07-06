@@ -29,6 +29,7 @@ export function migrate(): void {
   ensureColumn("jobs", "match_bucket", "match_bucket TEXT");
   ensureColumn("jobs", "match_reasons", "match_reasons TEXT");
   ensureColumn("jobs", "posted_label", "posted_label TEXT");
+  ensureColumn("jobs", "posted_date", "posted_date TEXT");
   ensureColumn("jobs", "reposted", "reposted INTEGER NOT NULL DEFAULT 0");
   ensureColumn("jobs", "submitted_at", "submitted_at TEXT");
   ensureColumn("profile", "preferred_window_id", "preferred_window_id INTEGER");

@@ -23,17 +23,33 @@
     <form id="add-job-form">
       <label for="jobUrl">粘贴职位链接（LinkedIn 职位页 / Greenhouse / Lever / Workday 申请页）</label>
       <input type="text" id="jobUrl" name="jobUrl" placeholder="https://..." />
-      <button type="submit">添加并抓取职位描述</button>
+      <button type="submit">直接加入待处理 Queue</button>
       <span id="add-status" style="margin-left: 12px; font-size: 13px;"></span>
     </form>
   </div>
 
   <div class="card">
     <form id="search-form">
-      <label for="searchKeywords">LinkedIn 关键词搜索（每天限次数，结果需逐条人工批准才会继续处理）</label>
-      <input type="text" id="searchKeywords" name="searchKeywords" placeholder="例如: software engineer" />
-      <label for="searchLocation">地点（可选）</label>
-      <input type="text" id="searchLocation" name="searchLocation" placeholder="例如: San Francisco" />
+      <label for="searchJobName">LinkedIn Job Name（每天限次数，结果需逐条人工批准才会继续处理）</label>
+      <input type="text" id="searchJobName" name="searchJobName" placeholder="例如: software engineer" />
+      <label for="searchArea">Area / 地区（可选）</label>
+      <input type="text" id="searchArea" name="searchArea" placeholder="例如: San Francisco Bay Area" />
+      <label>级别（可选，可多选）</label>
+      <div id="search-levels" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+        <label style="font-size:13px;font-weight:normal;"><input type="checkbox" value="Internship" /> Internship</label>
+        <label style="font-size:13px;font-weight:normal;"><input type="checkbox" value="Entry level" /> Entry level</label>
+        <label style="font-size:13px;font-weight:normal;"><input type="checkbox" value="Associate" /> Associate</label>
+        <label style="font-size:13px;font-weight:normal;"><input type="checkbox" value="Mid-Senior level" /> Mid-Senior level</label>
+        <label style="font-size:13px;font-weight:normal;"><input type="checkbox" value="Director" /> Director</label>
+        <label style="font-size:13px;font-weight:normal;"><input type="checkbox" value="Executive" /> Executive</label>
+      </div>
+      <label for="searchPeriod">发布时间范围</label>
+      <select id="searchPeriod" name="searchPeriod">
+        <option value="past-24-hours" selected>Past 24 hours</option>
+        <option value="past-week">Past week</option>
+        <option value="past-month">Past month</option>
+        <option value="any-time">Any time</option>
+      </select>
       <button type="submit">搜索</button>
       <span id="search-status" style="margin-left: 12px; font-size: 13px;"></span>
       <p style="font-size:12px;color:#888;">需要先运行一次 <code>npm run login</code> 手动登录 LinkedIn，登录态会保留在本机浏览器中复用。</p>

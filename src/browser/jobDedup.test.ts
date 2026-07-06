@@ -17,6 +17,7 @@ function makeJob(overrides: Partial<Job>): Job {
     matchBucket: null,
     matchReasons: [],
     postedLabel: null,
+    postedDate: null,
     reposted: false,
     status: "queued",
     submittedAt: null,

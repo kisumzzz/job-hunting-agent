@@ -59,6 +59,10 @@ export async function executeAction(page: Page, action: AgentAction): Promise<Ex
 
     case "select_option": {
       const locator = await locatorForAgentId(page, action.agentId);
+      const kind = await locator.first().getAttribute("data-agent-kind").catch(() => null);
+      if (kind === "yesno") {
+        return selectYesNoOption(action.agentId, locator.first(), action.value);
+      }
       const role = await locator.first().getAttribute("role").catch(() => null);
       if (role !== "combobox") {
         await locator.first().selectOption(action.value, { timeout: 10000 });
@@ -128,6 +132,35 @@ export function extractShortSelectValue(value: string): string {
   const firstSegment = value.split(/\s[—-]\s|[.,]/)[0].trim();
   if (firstSegment.length <= 40) return firstSegment;
   return firstSegment.split(/\s+/)[0];
+}
+
+// Handles Ashby-style Yes/No question toggles (see snapshot.ts's
+// data-agent-kind="yesno" grouping) — clicking the matching button directly
+// is safe without going through the submit classifier because the pair's
+// *structure* (two sibling buttons forming a labeled boolean question,
+// detected at snapshot time) already proves this isn't a submission
+// control, the same trust boundary selectComboboxOption below relies on
+// for react-select's role="option" children.
+async function selectYesNoOption(agentId: string, container: Locator, value: string): Promise<ExecutionResult> {
+  const normalized = value.trim().toLowerCase();
+  const wantsYes = normalized === "yes" || normalized.startsWith("yes");
+  const wantsNo = normalized === "no" || normalized.startsWith("no");
+  if (!wantsYes && !wantsNo) {
+    return {
+      ok: false,
+      blocked: false,
+      message: `"${value}" isn't "Yes" or "No" — ${agentId} is a Yes/No toggle, pass exactly one of those.`,
+    };
+  }
+
+  const targetText = wantsYes ? "Yes" : "No";
+  const button = container.locator("button").filter({ hasText: new RegExp(`^${targetText}$`, "i") }).first();
+  if ((await button.count()) === 0) {
+    return { ok: false, blocked: false, message: `Could not find a "${targetText}" button inside ${agentId}` };
+  }
+
+  await button.click({ timeout: 10000 });
+  return { ok: true, blocked: false, message: `Clicked "${targetText}" on Yes/No toggle ${agentId}` };
 }
 
 // Handles react-select-style custom dropdowns (role="combobox"), confirmed

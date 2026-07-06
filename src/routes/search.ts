@@ -8,11 +8,14 @@ import {
 import {
   searchLinkedInJobs,
   LinkedInLoginRequiredError,
+  LINKEDIN_POSTED_PERIODS,
+  type LinkedInPostedPeriod,
 } from "../browser/linkedinSearch.js";
 import { getJob, getProfile } from "../lib/repo.js";
 import { resolveMatchedExternalApplyForJob } from "../lib/extensionMatcher.js";
 import { findDuplicateJob } from "../lib/jobDedup.js";
 import { scoreJobMatch } from "../lib/jobMatch.js";
+import { resolvePostedDate } from "../lib/postedDate.js";
 import type { Job } from "../types.js";
 
 export async function searchRoutes(app: FastifyInstance): Promise<void> {
@@ -20,13 +23,28 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
   // (description scraping, material generation, form filling) runs
   // automatically. Every result needs an explicit human click before any
   // further processing touches it, per the queued_for_approval gate.
-  app.post<{ Body: { jobName?: string; location?: string; level?: string[]; keywords?: string } }>(
+  app.post<{
+    Body: {
+      jobName?: string;
+      location?: string;
+      level?: string[];
+      keywords?: string;
+      period?: string;
+    };
+  }>(
     "/api/search/linkedin",
     async (request, reply) => {
       const jobName = request.body.jobName?.trim() || request.body.keywords?.trim() || "";
       const location = request.body.location;
+      const levels = (request.body.level ?? []).filter((level): level is string => Boolean(level?.trim()));
+      const period = (request.body.period ?? "past-24-hours").trim() as LinkedInPostedPeriod;
       if (!jobName) {
         return reply.code(400).send({ error: "jobName is required" });
+      }
+      if (!LINKEDIN_POSTED_PERIODS.includes(period)) {
+        return reply.code(400).send({
+          error: `period must be one of: ${LINKEDIN_POSTED_PERIODS.join(", ")}`,
+        });
       }
 
       const rateLimit = canStartLinkedInSearchRun();
@@ -42,7 +60,7 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
           RATE_LIMITS.LINKEDIN_SEARCH_RESULTS_PER_RUN_CAP <= 0
             ? Number.MAX_SAFE_INTEGER
             : RATE_LIMITS.LINKEDIN_SEARCH_RESULTS_PER_RUN_CAP;
-        results = await searchLinkedInJobs(jobName, location, maxResults);
+        results = await searchLinkedInJobs(jobName, location, maxResults, levels, period);
       } catch (err) {
         if (err instanceof LinkedInLoginRequiredError) {
           return reply.code(401).send({ error: err.message });
@@ -64,6 +82,7 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
         matchBucket: row.match_bucket,
         matchReasons: row.match_reasons ? JSON.parse(row.match_reasons) : [],
         postedLabel: row.posted_label,
+        postedDate: row.posted_date,
         reposted: Boolean(row.reposted),
         status: row.status,
         submittedAt: row.submitted_at,
@@ -99,14 +118,16 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
             })
           : { score: null, bucket: null, reasons: [] };
 
+        const postedDate = resolvePostedDate(result.postedLabel);
+
         const insert = db
           .prepare(
             `INSERT INTO jobs (
                source, url, ats_type, title, company, location, description,
-               match_score, match_bucket, match_reasons, posted_label, reposted, status
+               match_score, match_bucket, match_reasons, posted_label, posted_date, reposted, status
              )
             VALUES (
-               'linkedin_search', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued_for_approval'
+               'linkedin_search', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued_for_approval'
              )`,
           )
           .run(
@@ -120,6 +141,7 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
             match.bucket,
             JSON.stringify(match.reasons),
             result.postedLabel,
+            postedDate,
             result.reposted ? 1 : 0,
           );
         const jobId = Number(insert.lastInsertRowid);
@@ -134,6 +156,7 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
         queuedCount: insertedIds.length,
         totalFound: results.length,
         searchLabel: jobName,
+        period,
         jobs: insertedIds.map((id) => getJob(id)),
       };
     },

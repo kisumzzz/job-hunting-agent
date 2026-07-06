@@ -36,7 +36,7 @@ export const AGENT_TOOLS = [
     function: {
       name: "select_option",
       description:
-        "Select an option in a dropdown — use this for BOTH native <select> elements AND custom dropdown widgets (fields where the snapshot shows isCombobox: true). For native selects, pass the option's value from the snapshot's options list. For comboboxes, pass the visible option text you want (e.g. 'United States', 'Yes') — this will open the dropdown and click the matching option for you. Never use type_text on a field where isCombobox is true; typing alone does not commit a value for those widgets.",
+        "Select an option in a dropdown — use this for native <select> elements, custom dropdown widgets (fields where the snapshot shows isCombobox: true), AND Yes/No question toggles (fields where the snapshot shows isYesNoToggle: true / tag: 'yesno'). For native selects, pass the option's value from the snapshot's options list. For comboboxes, pass the visible option text you want (e.g. 'United States', 'Yes') — this will open the dropdown and click the matching option for you. For Yes/No toggles, pass 'Yes' or 'No'. Never use type_text or click on a field where isCombobox or isYesNoToggle is true; typing alone does not commit a value for comboboxes, and clicking a Yes/No toggle's button directly will be blocked.",
       parameters: {
         type: "object",
         properties: {

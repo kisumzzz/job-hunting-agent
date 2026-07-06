@@ -101,24 +101,43 @@ export async function extensionRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  app.post<{ Body: { ok?: boolean; externalUrl?: string | null; title?: string | null; message?: string | null; diagnostic?: string | null } }>(
-    "/api/extension/commands/:id/result",
-    async (request, reply) => {
-      applyExtensionCors(reply);
-      const commandId = (request.params as { id: string }).id;
-      const completed = completeExtensionCommand(commandId, {
-        ok: Boolean(request.body?.ok),
-        externalUrl: request.body?.externalUrl ?? null,
-        title: request.body?.title ?? null,
-        message: request.body?.message ?? null,
-        diagnostic: request.body?.diagnostic ?? null,
-      });
-      if (!completed) {
-        return reply.code(404).send({ error: "Command not found" });
-      }
-      return { ok: true };
-    },
-  );
+  app.post<{
+    Body: {
+      ok?: boolean;
+      externalUrl?: string | null;
+      title?: string | null;
+      company?: string | null;
+      description?: string | null;
+      results?: Array<{
+        href: string;
+        text: string;
+        company: string | null;
+        location: string | null;
+        previewText: string | null;
+        postedLabel: string | null;
+        reposted: boolean;
+      }>;
+      message?: string | null;
+      diagnostic?: string | null;
+    };
+  }>("/api/extension/commands/:id/result", async (request, reply) => {
+    applyExtensionCors(reply);
+    const commandId = (request.params as { id: string }).id;
+    const completed = completeExtensionCommand(commandId, {
+      ok: Boolean(request.body?.ok),
+      externalUrl: request.body?.externalUrl ?? null,
+      title: request.body?.title ?? null,
+      company: request.body?.company ?? null,
+      description: request.body?.description ?? null,
+      results: request.body?.results,
+      message: request.body?.message ?? null,
+      diagnostic: request.body?.diagnostic ?? null,
+    });
+    if (!completed) {
+      return reply.code(404).send({ error: "Command not found" });
+    }
+    return { ok: true };
+  });
 
   app.post("/api/jobs/:id/use-matched-external-apply", async (request, reply) => {
     const jobId = Number((request.params as { id: string }).id);

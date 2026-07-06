@@ -69,6 +69,7 @@ export interface Job {
   matchBucket: JobMatchBucket;
   matchReasons: string[];
   postedLabel: string | null;
+  postedDate: string | null;
   reposted: boolean;
   status: JobStatus;
   submittedAt: string | null;

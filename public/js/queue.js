@@ -34,10 +34,17 @@ function renderMatchBadge(job) {
 }
 
 function renderPostedBadge(job) {
-  if (!job.postedLabel && !job.reposted) return "";
+  if (!job.postedLabel && !job.postedDate && !job.reposted) return "";
   const parts = [];
-  if (job.postedLabel) parts.push(`发布时间：${job.postedLabel}`);
-  if (job.reposted) parts.push("<span style=\"color:#dc2626;\">重新发布</span>");
+  const dateText = job.postedDate ? `${job.postedDate}${job.postedLabel ? `（${job.postedLabel}）` : ""}` : job.postedLabel;
+  if (dateText) parts.push(`发布时间：${dateText}`);
+  // Always shown as its own tag when reposted, regardless of whether a date
+  // was resolved — this is the signal itself, not just extra context on it.
+  if (job.reposted) {
+    parts.push(
+      '<span style="color:#fff;background:#dc2626;padding:1px 6px;border-radius:3px;font-weight:bold;">Reposted</span>',
+    );
+  }
   return `<div style="font-size:12px;color:#666;margin-top:2px;">${parts.join(" · ")}</div>`;
 }
 
@@ -109,12 +116,19 @@ async function loadJobs() {
   list.innerHTML = jobs
     .map((job) => {
       const titleHtml = `<strong><a href="/job.html?id=${job.id}">${job.title ?? "(未知职位)"}</a></strong> @ ${job.company ?? "(未知公司)"}`;
-      const approvalActions =
+      const approveButton =
         job.status === "queued_for_approval"
-          ? `<div style="margin-top:8px;">
-              <button data-approve-id="${job.id}">批准（抓取详情并加入处理队列）</button>
-              <button data-skip-id="${job.id}" style="background:#888;">跳过</button>
-            </div>`
+          ? `<button data-approve-id="${job.id}">批准（抓取详情并加入处理队列）</button>`
+          : "";
+      // Skipping is allowed from any status — a human deciding not to
+      // pursue a job is valid at any point in the pipeline, not just before
+      // it's been touched. Already-skipped jobs don't need their own
+      // no-op skip button.
+      const skipButton =
+        job.status === "skipped" ? "" : `<button data-skip-id="${job.id}" style="background:#888;">跳过</button>`;
+      const approvalActions =
+        approveButton || skipButton
+          ? `<div style="margin-top:8px;">${approveButton}${skipButton}</div>`
           : "";
       return `
       <div class="card">
@@ -165,7 +179,7 @@ if (addJobForm && addStatus) {
     if (!url) return;
 
     addStatus.style.color = "#555";
-    addStatus.textContent = "正在打开并抓取职位描述…（浏览器窗口会短暂打开）";
+    addStatus.textContent = "正在创建 queue item…";
 
     const res = await fetch("/api/jobs", {
       method: "POST",
@@ -175,7 +189,7 @@ if (addJobForm && addStatus) {
 
     if (res.ok) {
       addStatus.style.color = "#16a34a";
-      addStatus.textContent = "已添加到队列";
+      addStatus.textContent = "已加入待处理 Queue";
       urlInput.value = "";
       loadJobs();
     } else {
@@ -192,9 +206,11 @@ const searchStatus = document.getElementById("search-status");
 if (searchForm && searchStatus) {
   searchForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const keywords = document.getElementById("searchKeywords").value.trim();
-    const location = document.getElementById("searchLocation").value.trim();
-    if (!keywords) return;
+    const jobName = document.getElementById("searchJobName").value.trim();
+    const area = document.getElementById("searchArea").value.trim();
+    const level = Array.from(document.querySelectorAll("#search-levels input:checked")).map((el) => el.value);
+    const period = document.getElementById("searchPeriod").value;
+    if (!jobName) return;
 
     searchStatus.style.color = "#555";
     searchStatus.textContent = "正在搜索 LinkedIn（浏览器窗口会短暂打开）…";
@@ -202,7 +218,12 @@ if (searchForm && searchStatus) {
     const res = await fetch("/api/search/linkedin", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keywords, location: location || undefined }),
+      body: JSON.stringify({
+        jobName,
+        location: area || undefined,
+        level,
+        period,
+      }),
     });
     const data = await res.json();
 

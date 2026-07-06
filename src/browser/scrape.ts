@@ -1,30 +1,10 @@
 import { getBrowserContext } from "./context.js";
 import type { AtsType } from "../types.js";
+import { detectAtsType, normalizeApplicationUrl } from "../lib/atsUrls.js";
+import { enqueueOpenLinkedInUrl, waitForExtensionCommandResult } from "../lib/extensionCommands.js";
+import { getProfile } from "../lib/repo.js";
 
-export function detectAtsType(url: string): AtsType {
-  const host = new URL(url).hostname;
-  if (host.includes("ashbyhq.com")) return "ashby";
-  if (host.includes("jobs.gem.com")) return "gem";
-  if (host.includes("greenhouse.io")) return "greenhouse";
-  if (host.includes("lever.co")) return "lever";
-  if (host.includes("myworkdayjobs.com")) return "workday";
-  if (host.includes("linkedin.com")) return "linkedin";
-  return null;
-}
-
-export function normalizeApplicationUrl(url: string): string {
-  const parsed = new URL(url);
-  const atsType = detectAtsType(parsed.toString());
-
-  if (atsType === "ashby") {
-    const parts = parsed.pathname.split("/").filter(Boolean);
-    if (parts.length >= 2 && parts[2] !== "application") {
-      parsed.pathname = `/${parts[0]}/${parts[1]}/application`;
-    }
-  }
-
-  return parsed.toString();
-}
+export { detectAtsType, normalizeApplicationUrl } from "../lib/atsUrls.js";
 
 // Best-effort company name guess from well-known ATS URL shapes
 // (e.g. boards.greenhouse.io/{company}/jobs/{id}, jobs.lever.co/{company}/{id}).
@@ -52,23 +32,48 @@ export class LoginWallEncounteredError extends Error {}
 
 const MAX_DESCRIPTION_CHARS = 20000;
 
-// Confirmed against a real job: an unauthenticated LinkedIn session can
-// still browse job SEARCH RESULTS as a guest, but opening an individual
-// job's own page can redirect straight to a sign-up/login interstitial —
-// which this function, before this check existed, silently accepted as
-// if "Sign Up | LinkedIn" / "Join LinkedIn ... Agree & Join" were the
-// job's actual title and description. Checked by URL pattern (LinkedIn's
-// own login/authwall/checkpoint/signup paths) and by page title, since a
-// signup interstitial doesn't always change the URL.
-function looksLikeLoginWall(pageUrl: string, title: string | null): boolean {
-  if (/\/(login|authwall|checkpoint|signup|uas\/login)/i.test(pageUrl)) return true;
-  if (title && /^(sign up|sign in|join)\b/i.test(title.trim())) return true;
-  return false;
+// Every LinkedIn job posting is opened via the Chrome Extension, in the
+// window picked under Settings, instead of this app's own separate CDP
+// browser — see extensionCommands.ts's enqueueOpenLinkedInUrl for why.
+async function scrapeLinkedInPostingViaExtension(url: string): Promise<ScrapedJob> {
+  const preferredWindowId = getProfile()?.preferredExtensionWindowId ?? null;
+  if (preferredWindowId === null) {
+    throw new LoginWallEncounteredError(
+      "No Chrome Extension window is selected — go to 档案设置 (Settings) → Chrome Extension and pick a window before opening LinkedIn job pages.",
+    );
+  }
+
+  const command = enqueueOpenLinkedInUrl(preferredWindowId, url, "posting");
+  // Same margin reasoning as linkedinSearch.ts: the extension polls on a
+  // 30s alarm, so the timeout needs headroom above that.
+  const result = await waitForExtensionCommandResult(command.id, 45_000);
+  if (!result) {
+    throw new LoginWallEncounteredError(
+      "Timed out waiting for the Chrome Extension to open this LinkedIn job — make sure the extension is installed and its background service worker is running.",
+    );
+  }
+  if (!result.ok) {
+    throw new LoginWallEncounteredError(
+      `Extension could not scrape this LinkedIn job: ${result.message ?? "unknown reason"}`,
+    );
+  }
+
+  return {
+    title: result.title ?? null,
+    company: result.company ?? null,
+    description: (result.description ?? "").slice(0, MAX_DESCRIPTION_CHARS),
+    atsType: "linkedin",
+  };
 }
 
 export async function scrapeJobPosting(url: string): Promise<ScrapedJob> {
   const normalizedUrl = normalizeApplicationUrl(url);
   const atsType = detectAtsType(normalizedUrl);
+
+  if (atsType === "linkedin") {
+    return scrapeLinkedInPostingViaExtension(normalizedUrl);
+  }
+
   const context = await getBrowserContext();
   const page = await context.newPage();
   try {
@@ -78,13 +83,6 @@ export async function scrapeJobPosting(url: string): Promise<ScrapedJob> {
     await page.waitForTimeout(1500);
 
     const title = (await page.title()).trim() || null;
-
-    if (atsType === "linkedin" && looksLikeLoginWall(page.url(), title)) {
-      throw new LoginWallEncounteredError(
-        "LinkedIn showed a sign-up/login wall instead of the job posting — the browser session isn't logged in. Run `npm run login` to log in manually, then retry.",
-      );
-    }
-
     const bodyText = await page.evaluate(() => document.body.innerText);
     const description = bodyText.trim().slice(0, MAX_DESCRIPTION_CHARS);
     const company = guessCompanyFromUrl(normalizedUrl, atsType);

@@ -672,6 +672,112 @@ async function executeResolveLinkedInExternalApply(command) {
   };
 }
 
+function extractLinkedInSearchResultsInPage() {
+  const anchors = Array.from(document.querySelectorAll("a[href*='/jobs/view/']"));
+
+  return anchors.map((anchor) => {
+    const container =
+      anchor.closest("li") ??
+      anchor.closest("div[data-occludable-job-id]") ??
+      anchor.closest(".job-search-card") ??
+      anchor.parentElement;
+    const lines = (container?.textContent || "")
+      .split("\n")
+      .map((line) => line.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    const title = (anchor.textContent || "").replace(/\s+/g, " ").trim();
+    const filtered = lines.filter((line) => line !== title);
+
+    let company = null;
+    let location = null;
+    let previewText = null;
+    let postedLabel = null;
+    let reposted = false;
+
+    for (const line of filtered) {
+      if (/\breposted\b/i.test(line)) {
+        reposted = true;
+      }
+      if (!postedLabel && /\b(\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago|just now|yesterday)\b/i.test(line)) {
+        postedLabel = line;
+        continue;
+      }
+      if (!company && line.length <= 80) {
+        company = line;
+        continue;
+      }
+      if (!location && /\b(remote|hybrid|on-site|onsite|san |new york|ca|ny|united states)\b/i.test(line)) {
+        location = line;
+        continue;
+      }
+      if (!previewText && line.length >= 30) {
+        previewText = line;
+      }
+    }
+
+    return { href: anchor.href, text: title, company, location, previewText, postedLabel, reposted };
+  });
+}
+
+function extractLinkedInPostingInPage() {
+  const companySelectors = [
+    ".job-details-jobs-unified-top-card__company-name",
+    ".jobs-unified-top-card__company-name",
+    ".topcard__org-name-link",
+    ".topcard__flavor",
+  ];
+  let company = null;
+  for (const selector of companySelectors) {
+    const el = document.querySelector(selector);
+    const text = el?.textContent?.replace(/\s+/g, " ").trim();
+    if (text) {
+      company = text;
+      break;
+    }
+  }
+
+  return {
+    title: document.title || null,
+    company,
+    description: document.body.innerText || "",
+  };
+}
+
+async function executeOpenLinkedInUrl(command) {
+  const { windowId, url, mode } = command.payload;
+  const tab = await chrome.tabs.create({ windowId, url, active: true });
+  if (!tab.id) throw new Error("Chrome created a tab without an id");
+
+  try {
+    await waitForTabComplete(tab.id);
+    // Give client-rendered content (job cards, top-card details) a moment
+    // to finish painting in after the base document loads.
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+
+    if (mode === "search") {
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: extractLinkedInSearchResultsInPage,
+      });
+      return { ok: true, mode: "search", results: result ?? [] };
+    }
+
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: extractLinkedInPostingInPage,
+    });
+    return {
+      ok: true,
+      mode: "posting",
+      title: result?.title ?? null,
+      company: result?.company ?? null,
+      description: result?.description ?? "",
+    };
+  } finally {
+    await chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
 async function executeCommand(command) {
   if (!command) return false;
 
@@ -679,6 +785,8 @@ async function executeCommand(command) {
   try {
     if (command.type === "resolve_linkedin_external_apply") {
       result = await executeResolveLinkedInExternalApply(command);
+    } else if (command.type === "open_linkedin_url") {
+      result = await executeOpenLinkedInUrl(command);
     } else {
       result = { ok: false, message: `Unsupported command type: ${command.type}` };
     }

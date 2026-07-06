@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   match_bucket TEXT,
   match_reasons TEXT,
   posted_label TEXT, -- raw "posted X ago" text as shown on the LinkedIn results card
+  posted_date TEXT, -- posted_label resolved to an approximate calendar date at scrape time
   reposted INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'queued_for_approval' CHECK (status IN (
     'queued_for_approval', 'queued', 'materials_drafted', 'materials_approved',
