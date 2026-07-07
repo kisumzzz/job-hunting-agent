@@ -113,6 +113,15 @@ const EXTRACT_FIELDS_SOURCE = `
   for (var idx = 0; idx < candidates.length; idx++) {
     var el = candidates[idx];
     if (!isVisible(el) || el.disabled) continue;
+    // Confirmed against a real Ashby posting (Mapbox): a combobox's own
+    // open/close icon button can be aria-hidden="true" with no text or
+    // aria-label at all — invisible to the accessibility tree, so it's
+    // structurally impossible for it to be a real submit control a
+    // screen-reader user could ever reach. A real terminal submit button
+    // would never ship aria-hidden (that'd make the actual apply button
+    // unreachable for those users), so skipping these is a safe, general
+    // signal rather than a one-off name/class match.
+    if (el.getAttribute("aria-hidden") === "true") continue;
 
     var yesNoContainer = yesNoButtonToContainer.get(el);
     if (yesNoContainer) {
@@ -172,8 +181,19 @@ const EXTRACT_FIELDS_SOURCE = `
       // elements never contribute their own value to textContent, so this
       // isn't polluted by the (always-empty) raw input value.
       var valueContainer = el.closest('[class*="value-container"]');
-      var hasValue = !!(valueContainer && valueContainer.className.indexOf("has-value") !== -1);
-      value = hasValue && valueContainer.textContent ? valueContainer.textContent.trim() : "";
+      if (valueContainer) {
+        var hasValue = valueContainer.className.indexOf("has-value") !== -1;
+        value = hasValue && valueContainer.textContent ? valueContainer.textContent.trim() : "";
+      } else {
+        // Ashby's own combobox implementation (confirmed against a real
+        // posting) is the opposite of react-select's: no value-container
+        // wrapper at all, and selecting an option DOES set the input's own
+        // .value directly. Without this fallback, a successful selection
+        // still snapshotted as empty, and the agent — thinking its own
+        // action silently failed — would retry the identical select_option
+        // call and trip the stuck-loop halt.
+        value = el.value || "";
+      }
     } else {
       value = tag === "select" || tag === "input" || tag === "textarea" ? el.value : null;
     }

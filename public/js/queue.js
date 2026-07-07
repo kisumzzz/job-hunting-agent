@@ -83,7 +83,13 @@ const LIST_VIEWS = {
   "auto-process-queue": {
     title: "持续自动处理",
     empty: "当前没有可自动处理的 queue 职位。",
-    filter: (job) => job.status === "queued" || job.status === "materials_drafted" || job.status === "materials_approved",
+    // Stays visible through whatever status running the agent leaves it in
+    // (form_filling/ready_for_review/error included) — a job shouldn't
+    // vanish from this list the moment it's been executed, only once it's
+    // actually resolved (submitted/skipped, which have their own pages) or
+    // still needs a separate human approval (queued_for_approval).
+    filter: (job) =>
+      job.status !== "submitted" && job.status !== "skipped" && job.status !== "queued_for_approval",
   },
 };
 
@@ -126,9 +132,16 @@ async function loadJobs() {
       // no-op skip button.
       const skipButton =
         job.status === "skipped" ? "" : `<button data-skip-id="${job.id}" style="background:#888;">跳过</button>`;
+      // Only offer to launch the form-filling agent from statuses that can
+      // legally transition to form_filling (see statusMachine.ts) — this is
+      // what the auto-process-queue view's filter shows, but shows up
+      // wherever those statuses appear.
+      const runButton = ["queued", "materials_drafted", "materials_approved"].includes(job.status)
+        ? `<button data-run-id="${job.id}" style="background:#7c3aed;">启动 Agent 填表</button><span data-run-status-id="${job.id}" style="font-size:12px;margin-left:8px;"></span>`
+        : "";
       const approvalActions =
-        approveButton || skipButton
-          ? `<div style="margin-top:8px;">${approveButton}${skipButton}</div>`
+        approveButton || skipButton || runButton
+          ? `<div style="margin-top:8px;">${approveButton}${skipButton}${runButton}</div>`
           : "";
       return `
       <div class="card">
@@ -165,6 +178,96 @@ async function loadJobs() {
       await fetch(`/api/jobs/${id}/skip`, { method: "POST" });
       loadJobs();
     });
+  });
+
+  list.querySelectorAll("[data-run-id]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-run-id");
+      const statusEl = list.querySelector(`[data-run-status-id="${id}"]`);
+      btn.disabled = true;
+      if (statusEl) {
+        statusEl.style.color = "#555";
+        statusEl.textContent = "正在运行 Agent 填表（浏览器窗口会打开）…这可能需要一两分钟";
+      }
+      const { ok, data } = await runJobAgent(id);
+      if (!ok) {
+        alert("运行失败：" + (data.error ?? "未知错误"));
+      }
+      // On success the reloaded list's status badge already reflects the
+      // outcome (ready_for_review/error/etc) — no need for a status
+      // message here that would just get wiped out by loadJobs() re-render.
+      loadJobs();
+    });
+  });
+}
+
+async function runJobAgent(id) {
+  const res = await fetch(`/api/jobs/${id}/run`, { method: "POST" });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, data };
+}
+
+const RUNNABLE_STATUSES = ["queued", "materials_drafted", "materials_approved"];
+const batchRunBtn = document.getElementById("batch-run-btn");
+const batchStopBtn = document.getElementById("batch-stop-btn");
+const batchStatus = document.getElementById("batch-status");
+let batchStopRequested = false;
+
+if (batchRunBtn && batchStopBtn && batchStatus) {
+  batchRunBtn.addEventListener("click", async () => {
+    const res = await fetch("/api/jobs");
+    const allJobs = await res.json();
+    const jobs = allJobs.filter((job) => RUNNABLE_STATUSES.includes(job.status));
+    if (jobs.length === 0) {
+      batchStatus.style.color = "#888";
+      batchStatus.textContent = "当前没有可处理的职位。";
+      return;
+    }
+
+    batchStopRequested = false;
+    batchRunBtn.style.display = "none";
+    batchStopBtn.style.display = "inline-block";
+
+    for (let i = 0; i < jobs.length; i++) {
+      if (batchStopRequested) {
+        batchStatus.style.color = "#888";
+        batchStatus.textContent = `已停止（处理了 ${i}/${jobs.length} 个）。`;
+        break;
+      }
+
+      const job = jobs[i];
+      batchStatus.style.color = "#555";
+      batchStatus.textContent = `正在处理 ${i + 1}/${jobs.length}：${job.title ?? "(未知职位)"} @ ${job.company ?? "(未知公司)"}…这可能需要一两分钟`;
+
+      const { ok, data } = await runJobAgent(job.id);
+
+      if (!ok && data.error && /Daily .* cap reached/i.test(data.error)) {
+        // Rate limit hit — every subsequent call would fail the same way,
+        // so stop the batch here instead of burning through the rest of
+        // the list against a wall that isn't going to move.
+        batchStatus.style.color = "#dc2626";
+        batchStatus.textContent = `已达到每日限流上限，停止批处理（处理了 ${i}/${jobs.length} 个）：${data.error}`;
+        loadJobs();
+        batchRunBtn.style.display = "inline-block";
+        batchStopBtn.style.display = "none";
+        return;
+      }
+
+      loadJobs();
+    }
+
+    if (!batchStopRequested) {
+      batchStatus.style.color = "#16a34a";
+      batchStatus.textContent = `全部处理完成（${jobs.length} 个）。`;
+    }
+    batchRunBtn.style.display = "inline-block";
+    batchStopBtn.style.display = "none";
+  });
+
+  batchStopBtn.addEventListener("click", () => {
+    batchStopRequested = true;
+    batchStatus.style.color = "#888";
+    batchStatus.textContent = "正在停止……（当前这个会跑完）";
   });
 }
 

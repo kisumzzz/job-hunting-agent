@@ -132,17 +132,23 @@ export async function searchLinkedInJobs(
 
   const searchUrl = buildLinkedInSearchUrl(keywords, location, levels, period);
   const command = enqueueOpenLinkedInUrl(preferredWindowId, searchUrl, "search");
-  // The extension polls for new commands on a 30s alarm (plus whatever
-  // tab/window activity happens to trigger an earlier poll) — the timeout
-  // here needs enough margin above that for the poll itself to land before
-  // giving up, on top of the page-load + scrape time.
-  const result = await waitForExtensionCommandResult(command.id, 45_000);
+  // Worst case this stacks: up to 30s for the extension's poll alarm to
+  // pick up the command, plus up to 30s tolerated for LinkedIn's own page
+  // load, plus up to ~35s of scroll-to-load-more rounds (see background.js's
+  // extractLinkedInSearchResultsInPage) — the timeout here needs headroom
+  // above that sum, not just above the poll interval alone.
+  const result = await waitForExtensionCommandResult(command.id, 140_000);
 
   if (!result) {
     throw new LinkedInLoginRequiredError(
       "Timed out waiting for the Chrome Extension to run this search — make sure the extension is installed and its background service worker is running.",
     );
   }
+  // Kept intentionally terse (just per-round counts, not full page dumps) —
+  // useful if a run comes back thinner than expected without needing to
+  // re-instrument every time that happens.
+  console.log(`[linkedinSearch] scroll rounds: ${result.diagnostic ?? "(none)"}`);
+
   if (!result.ok) {
     throw new LinkedInLoginRequiredError(
       `Extension could not run this LinkedIn search: ${result.message ?? "unknown reason"}`,

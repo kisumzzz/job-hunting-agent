@@ -19,7 +19,10 @@
   <h1 id="page-title">持续自动处理</h1>
   <div class="rate-bar" id="rate-bar">加载限流状态…</div>
   <div class="card">
-    <p style="margin:0;color:#555;font-size:13px;">这里先恢复列表视图，展示当前 queue / materials 阶段的职位。自动连续处理逻辑本次不一并恢复。</p>
+    <p style="margin:0 0 8px;color:#555;font-size:13px;">依次对列表里每一个职位启动 Agent 填表，一个跑完再跑下一个（不会并发）。每次运行都会打开一个真实可见的浏览器窗口，填完停在提交前，需要你自己去审核/提交。</p>
+    <button id="batch-run-btn">一键连续处理全部</button>
+    <button id="batch-stop-btn" style="display:none;background:#888;">停止（处理完当前这个后停止）</button>
+    <div id="batch-status" style="margin-top:8px;font-size:13px;color:#555;"></div>
   </div>
   <div id="job-list"><div class="empty-state">加载中…</div></div>
   <script src="/js/queue.js" type="module"></script>

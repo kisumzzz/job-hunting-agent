@@ -241,8 +241,11 @@ async function selectComboboxOption(
 
   let matchIndex = -1;
   let exact = false;
+  const optionTexts: string[] = [];
   for (let i = 0; i < count; i++) {
-    const text = ((await options.nth(i).textContent()) ?? "").trim().toLowerCase();
+    const rawText = (await options.nth(i).textContent()) ?? "";
+    optionTexts.push(rawText.trim());
+    const text = rawText.trim().toLowerCase();
     if (text === value.toLowerCase()) {
       matchIndex = i;
       exact = true;
@@ -254,10 +257,15 @@ async function selectComboboxOption(
   }
 
   if (matchIndex === -1) {
+    // Listing what's actually on offer (not just a count) lets the model
+    // self-correct next turn — confirmed against a real Ashby posting
+    // where the exact requested city wasn't in the typeahead's dataset at
+    // all, but a broader, genuinely selectable match (e.g. the candidate's
+    // state) was sitting right there in the option list the whole time.
     return {
       ok: false,
       blocked: false,
-      message: `No option matching "${value}" found among ${count} visible options for ${agentId}${shortenedNote}`,
+      message: `No option matching "${value}" found for ${agentId}${shortenedNote} — the actual available options right now are: ${optionTexts.map((t) => `"${t}"`).join(", ")}. If one of these is a reasonable match, retry select_option with that exact text; otherwise this field may need a different search term.`,
     };
   }
 

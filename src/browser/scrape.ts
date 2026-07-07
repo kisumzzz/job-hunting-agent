@@ -44,9 +44,9 @@ async function scrapeLinkedInPostingViaExtension(url: string): Promise<ScrapedJo
   }
 
   const command = enqueueOpenLinkedInUrl(preferredWindowId, url, "posting");
-  // Same margin reasoning as linkedinSearch.ts: the extension polls on a
-  // 30s alarm, so the timeout needs headroom above that.
-  const result = await waitForExtensionCommandResult(command.id, 45_000);
+  // Same margin reasoning as linkedinSearch.ts: up to 30s poll latency plus
+  // up to 30s tolerated page-load time, plus scrape time.
+  const result = await waitForExtensionCommandResult(command.id, 75_000);
   if (!result) {
     throw new LoginWallEncounteredError(
       "Timed out waiting for the Chrome Extension to open this LinkedIn job — make sure the extension is installed and its background service worker is running.",

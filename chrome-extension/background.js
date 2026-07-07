@@ -672,51 +672,163 @@ async function executeResolveLinkedInExternalApply(command) {
   };
 }
 
-function extractLinkedInSearchResultsInPage() {
-  const anchors = Array.from(document.querySelectorAll("a[href*='/jobs/view/']"));
+// LinkedIn's authenticated search results list is virtualized inside its
+// own independently-scrolling pane (confirmed by the currentJobId=... split
+// view URL shape) — the outer document doesn't scroll at all, so a single
+// extraction pass right after page load only ever sees however many cards
+// happened to render into the DOM for the first screenful. Async so it can
+// scroll that inner pane and re-extract in a loop, deduping by href as it
+// goes, up to a bounded number of rounds/results — "as many as possible"
+// still needs *some* ceiling so a broad query doesn't turn one search into
+// an unbounded scroll-forever session.
+async function extractLinkedInSearchResultsInPage() {
+  function extractOnce() {
+    const anchors = Array.from(document.querySelectorAll("a[href*='/jobs/view/']"));
 
-  return anchors.map((anchor) => {
-    const container =
-      anchor.closest("li") ??
-      anchor.closest("div[data-occludable-job-id]") ??
-      anchor.closest(".job-search-card") ??
-      anchor.parentElement;
-    const lines = (container?.textContent || "")
-      .split("\n")
-      .map((line) => line.replace(/\s+/g, " ").trim())
-      .filter(Boolean);
-    const title = (anchor.textContent || "").replace(/\s+/g, " ").trim();
-    const filtered = lines.filter((line) => line !== title);
+    return anchors.map((anchor) => {
+      const container =
+        anchor.closest("li") ??
+        anchor.closest("div[data-occludable-job-id]") ??
+        anchor.closest(".job-search-card") ??
+        anchor.parentElement;
+      const lines = (container?.textContent || "")
+        .split("\n")
+        .map((line) => line.replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+      const title = (anchor.textContent || "").replace(/\s+/g, " ").trim();
+      const filtered = lines.filter((line) => line !== title);
 
-    let company = null;
-    let location = null;
-    let previewText = null;
-    let postedLabel = null;
-    let reposted = false;
+      let company = null;
+      let location = null;
+      let previewText = null;
+      let postedLabel = null;
+      let reposted = false;
 
-    for (const line of filtered) {
-      if (/\breposted\b/i.test(line)) {
-        reposted = true;
+      for (const line of filtered) {
+        if (/\breposted\b/i.test(line)) {
+          reposted = true;
+        }
+        if (!postedLabel && /\b(\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago|just now|yesterday)\b/i.test(line)) {
+          postedLabel = line;
+          continue;
+        }
+        if (!company && line.length <= 80) {
+          company = line;
+          continue;
+        }
+        if (!location && /\b(remote|hybrid|on-site|onsite|san |new york|ca|ny|united states)\b/i.test(line)) {
+          location = line;
+          continue;
+        }
+        if (!previewText && line.length >= 30) {
+          previewText = line;
+        }
       }
-      if (!postedLabel && /\b(\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago|just now|yesterday)\b/i.test(line)) {
-        postedLabel = line;
-        continue;
+
+      return { href: anchor.href, text: title, company, location, previewText, postedLabel, reposted };
+    });
+  }
+
+  // Climbs every scrollable ancestor (not just the nearest one) and picks
+  // whichever contains the MOST job-card anchors as descendants — the
+  // nearest scrollable ancestor to a single card is often a small cosmetic
+  // sub-scroller (e.g. a smooth-scroll wrapper around just that one card's
+  // own inner content), not the actual results list pane that holds every
+  // card. Scrolling the wrong one looks like it "works" (scrollTop moves)
+  // but never reveals more cards, which is exactly what a bare
+  // nearest-ancestor search silently got wrong here.
+  function findScrollableAncestor(el) {
+    const candidates = [];
+    let node = el ? el.parentElement : null;
+    while (node && node !== document.body) {
+      const style = window.getComputedStyle(node);
+      if ((style.overflowY === "auto" || style.overflowY === "scroll") && node.scrollHeight > node.clientHeight + 10) {
+        candidates.push(node);
       }
-      if (!company && line.length <= 80) {
-        company = line;
-        continue;
-      }
-      if (!location && /\b(remote|hybrid|on-site|onsite|san |new york|ca|ny|united states)\b/i.test(line)) {
-        location = line;
-        continue;
-      }
-      if (!previewText && line.length >= 30) {
-        previewText = line;
-      }
+      node = node.parentElement;
     }
 
-    return { href: anchor.href, text: title, company, location, previewText, postedLabel, reposted };
-  });
+    if (candidates.length === 0) {
+      return { container: document.scrollingElement || document.documentElement, candidates: [] };
+    }
+
+    const scored = candidates.map((candidate) => ({
+      candidate,
+      anchorCount: candidate.querySelectorAll("a[href*='/jobs/view/']").length,
+      className: candidate.className,
+      scrollHeight: candidate.scrollHeight,
+      clientHeight: candidate.clientHeight,
+    }));
+    scored.sort((a, b) => b.anchorCount - a.anchorCount);
+
+    return { container: scored[0].candidate, candidates: scored };
+  }
+
+  const MAX_ROUNDS = 16;
+  const MAX_RESULTS = 150;
+  // LinkedIn's lazy-load trigger doesn't fire equally fast every run (real
+  // network round-trip, sometimes a slow first attempt right after the tab
+  // opens) — confirmed against real runs where an early round briefly
+  // stalled before catching up. More stable rounds before giving up costs
+  // a little time but avoids quitting on a run that just started slow.
+  const STABLE_ROUNDS_BEFORE_STOP = 5;
+
+  const seen = new Map();
+  function collect(items) {
+    for (const item of items) {
+      if (!seen.has(item.href)) seen.set(item.href, item);
+    }
+  }
+
+  const firstAnchor = document.querySelector("a[href*='/jobs/view/']");
+  const { container: scrollContainer } = findScrollableAncestor(firstAnchor);
+  const isWindowScroll = scrollContainer === document.scrollingElement || scrollContainer === document.documentElement;
+  const roundCounts = [];
+
+  let stableRounds = 0;
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    collect(extractOnce());
+    const beforeCount = seen.size;
+
+    if (isWindowScroll) {
+      window.scrollBy(0, 900);
+    } else {
+      // Setting scrollTop directly does fire a native "scroll" event, but
+      // some virtualized-list libraries specifically listen for wheel
+      // events to decide when to fetch more — dispatching a real wheel
+      // event alongside the scrollTop change covers both possibilities
+      // without knowing which one this page actually uses internally.
+      const rect = scrollContainer.getBoundingClientRect();
+      scrollContainer.dispatchEvent(
+        new WheelEvent("wheel", {
+          bubbles: true,
+          cancelable: true,
+          deltaY: scrollContainer.clientHeight * 0.9,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+      scrollContainer.scrollTop += scrollContainer.clientHeight * 0.9;
+    }
+    // LinkedIn's "load more" is backed by a real network request, not just
+    // a local render, and that round-trip's latency varies run to run.
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    collect(extractOnce());
+    roundCounts.push(seen.size);
+
+    if (seen.size === beforeCount) {
+      stableRounds++;
+      if (stableRounds >= STABLE_ROUNDS_BEFORE_STOP) break; // reached the end of what's loadable
+    } else {
+      stableRounds = 0;
+    }
+    if (seen.size >= MAX_RESULTS) break;
+  }
+
+  return {
+    links: Array.from(seen.values()),
+    debug: { roundCounts },
+  };
 }
 
 function extractLinkedInPostingInPage() {
@@ -749,7 +861,17 @@ async function executeOpenLinkedInUrl(command) {
   if (!tab.id) throw new Error("Chrome created a tab without an id");
 
   try {
-    await waitForTabComplete(tab.id);
+    try {
+      // LinkedIn's own pages are heavy SPAs that can take longer than the
+      // default 15s to report "complete" — and being client-rendered, the
+      // DOM is often already usable well before that fires anyway. Treat a
+      // timeout here as non-fatal and proceed to extraction regardless,
+      // rather than failing the whole command over a status flag that
+      // doesn't reliably reflect whether the content is actually there.
+      await waitForTabComplete(tab.id, 30000);
+    } catch {
+      // fall through to extraction below
+    }
     // Give client-rendered content (job cards, top-card details) a moment
     // to finish painting in after the base document loads.
     await new Promise((resolve) => setTimeout(resolve, 1800));
@@ -759,7 +881,12 @@ async function executeOpenLinkedInUrl(command) {
         target: { tabId: tab.id },
         func: extractLinkedInSearchResultsInPage,
       });
-      return { ok: true, mode: "search", results: result ?? [] };
+      return {
+        ok: true,
+        mode: "search",
+        results: result?.links ?? [],
+        diagnostic: JSON.stringify(result?.debug ?? null),
+      };
     }
 
     const [{ result }] = await chrome.scripting.executeScript({
