@@ -19,10 +19,9 @@ This Chrome extension syncs manually opened Chrome windows/tabs to the local Job
 
 ## Scope
 
-Current MVP only:
+- discovers manually opened Chrome windows/tabs and syncs them to the local app
+- lets the app remember a preferred window (Settings → "Chrome Extension")
+- runs LinkedIn search-results scraping and individual job-page scraping in that window, on commands polled from the local app (`background.js`'s `open_linkedin_url` handling)
+- resolves LinkedIn "external apply" wrapper links to their actual ATS destination
 
-- discovers manually opened Chrome windows/tabs
-- syncs them to the local app
-- lets the app remember a preferred extension window
-
-It does not yet drive ATS form filling directly.
+It does not drive the actual form-filling agent loop — that runs through a separate Playwright-controlled Chrome instance (see the main project README), since it needs step-by-step DOM control the extension's command model doesn't support.
